@@ -1,0 +1,4 @@
+# Store text files with LF line endings, so Windows and Linux teammates see no false changes.
+* text=auto eol=lf
+*.parquet binary
+*.zip binary

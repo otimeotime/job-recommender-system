@@ -1,0 +1,514 @@
+{
+ "jobs": {
+  "greenhouse": {
+   "rows": 182966,
+   "unique_ids": 182966,
+   "companies": 5287,
+   "top1_company": [
+    "svetness",
+    5032
+   ],
+   "top10_share_of_rows": 0.1506,
+   "companies_over_500_jobs": 35,
+   "rows_in_companies_over_500": 46808,
+   "missing": {
+    "department": 816,
+    "office": 2903,
+    "description": 37,
+    "location": 6
+   },
+   "description_chars": {
+    "p10": 2760,
+    "median": 5126,
+    "p90": 8417,
+    "max": 42791
+   },
+   "descriptions_under_200_chars": 477,
+   "exact_duplicate_descriptions_rows": 38730,
+   "duplicate_share": 0.2117,
+   "descriptions_with_html_or_entities": 131,
+   "probably_not_english_rows": 9147,
+   "noise_title_rows": 2449,
+   "posted_by_year": {
+    "2018": 2,
+    "2019": 123,
+    "2020": 252,
+    "2021": 540,
+    "2022": 996,
+    "2023": 6078,
+    "2024": 5074,
+    "2025": 15282,
+    "2026": 154619
+   },
+   "value_counts": {},
+   "sample": {
+    "title": "Join Our Talent Community!",
+    "company": "1021creative",
+    "description_start": "1021 Creative is a specialized content operations and cultural intelligence partner with a global footprint. We provide human-led and tech-enabled expertise to ensure our clients’ content and marketing initiatives are timely, informed, and deeply attuned to culture; bridging the gap between global platforms and the local, hyper-relevant cultural mo"
+   }
+  },
+  "lever": {
+   "rows": 76404,
+   "unique_ids": 76404,
+   "companies": 2084,
+   "top1_company": [
+    "boxlunch",
+    4668
+   ],
+   "top10_share_of_rows": 0.3324,
+   "companies_over_500_jobs": 17,
+   "rows_in_companies_over_500": 30239,
+   "missing": {
+    "commitment": 4044,
+    "description": 7688,
+    "country": 6159,
+    "location": 84,
+    "department": 97
+   },
+   "description_chars": {
+    "p10": 502,
+    "median": 1231,
+    "p90": 3369,
+    "max": 49474
+   },
+   "descriptions_under_200_chars": 1029,
+   "exact_duplicate_descriptions_rows": 32430,
+   "duplicate_share": 0.4719,
+   "descriptions_with_html_or_entities": 77,
+   "probably_not_english_rows": 3875,
+   "noise_title_rows": 1139,
+   "posted_by_year": {
+    "2009": 1,
+    "2013": 2,
+    "2014": 5,
+    "2015": 10,
+    "2016": 35,
+    "2017": 1553,
+    "2018": 361,
+    "2019": 1952,
+    "2020": 738,
+    "2021": 1421,
+    "2022": 2262,
+    "2023": 2590,
+    "2024": 3545,
+    "2025": 6508,
+    "2026": 55421
+   },
+   "value_counts": {
+    "workplace": [
+     [
+      "onsite",
+      37527
+     ],
+     [
+      "remote",
+      22237
+     ],
+     [
+      "hybrid",
+      15620
+     ],
+     [
+      "unspecified",
+      1020
+     ]
+    ],
+    "country": [
+     [
+      "US",
+      42482
+     ],
+     [
+      "IN",
+      3578
+     ],
+     [
+      "CA",
+      3247
+     ],
+     [
+      "GB",
+      2516
+     ],
+     [
+      "FR",
+      1881
+     ],
+     [
+      "DE",
+      1767
+     ]
+    ]
+   },
+   "sample": {
+    "title": "AI Engineer – AI Agents (Healthcare)",
+    "company": "100ms",
+    "description_start": "We’re looking for an AI Engineer to help us design, evaluate, and scale our next generation of LLM-powered agents. This role is deeply technical, but also product and customer-oriented: you’ll build datasets, run evaluations, improve model performance, and ensure our agents deliver real value in real workflows. \n\nAs an AI Engineer, you’ll work acro"
+   },
+   "with_salary_range": 24167
+  },
+  "ashby": {
+   "rows": 65488,
+   "unique_ids": 65488,
+   "companies": 3635,
+   "top1_company": [
+    "bjakcareer",
+    3069
+   ],
+   "top10_share_of_rows": 0.1112,
+   "companies_over_500_jobs": 2,
+   "rows_in_companies_over_500": 3882,
+   "missing": {
+    "workplace": 8274,
+    "remote": 8282,
+    "title": 1
+   },
+   "description_chars": {
+    "p10": 2724,
+    "median": 4930,
+    "p90": 7960,
+    "max": 490027
+   },
+   "descriptions_under_200_chars": 134,
+   "exact_duplicate_descriptions_rows": 7241,
+   "duplicate_share": 0.1106,
+   "descriptions_with_html_or_entities": 28,
+   "probably_not_english_rows": 2350,
+   "noise_title_rows": 802,
+   "posted_by_year": {
+    "2019": 1,
+    "2020": 2,
+    "2021": 19,
+    "2022": 97,
+    "2023": 108,
+    "2024": 453,
+    "2025": 2989,
+    "2026": 61819
+   },
+   "value_counts": {
+    "employment": [
+     [
+      "FullTime",
+      60840
+     ],
+     [
+      "Contract",
+      2688
+     ],
+     [
+      "PartTime",
+      1086
+     ],
+     [
+      "Intern",
+      691
+     ],
+     [
+      "Temporary",
+      183
+     ]
+    ],
+    "workplace": [
+     [
+      "OnSite",
+      21958
+     ],
+     [
+      "Remote",
+      18348
+     ],
+     [
+      "Hybrid",
+      16908
+     ]
+    ],
+    "remote": [
+     [
+      "True",
+      35248
+     ],
+     [
+      "False",
+      21958
+     ]
+    ]
+   },
+   "sample": {
+    "title": "Enterprise Business Development",
+    "company": "0g",
+    "description_start": "ENTERPRISE BUSINESS DEVELOPMENT, AI INFRASTRUCTURE – APAC\n\n\n\nABOUT 0G\n\n0G is building the infrastructure layer for the next generation of AI applications, combining high-performance compute, storage, and decentralized infrastructure to enable developers and enterprises to build and scale AI systems.\n\nWe are looking for an Enterprise Business Develo"
+   },
+   "with_salary_info": 25657,
+   "unlisted_rows": 6
+  },
+  "adzuna": {
+   "rows": 1058,
+   "unique_ids": 1058,
+   "companies": 314,
+   "top1_company": [
+    "The Retail Odyssey Company",
+    31
+   ],
+   "top10_share_of_rows": 0.2514,
+   "companies_over_500_jobs": 0,
+   "rows_in_companies_over_500": 0,
+   "missing": {
+    "employment": 581,
+    "title": 4
+   },
+   "description_chars": {
+    "p10": 500,
+    "median": 500,
+    "p90": 500,
+    "max": 500
+   },
+   "descriptions_under_200_chars": 0,
+   "exact_duplicate_descriptions_rows": 538,
+   "duplicate_share": 0.5085,
+   "descriptions_with_html_or_entities": 0,
+   "probably_not_english_rows": 39,
+   "noise_title_rows": 1,
+   "posted_by_year": {
+    "2024": 1,
+    "2025": 2,
+    "2026": 1055
+   },
+   "value_counts": {
+    "employment": [
+     [
+      "full_time",
+      321
+     ],
+     [
+      "part_time",
+      156
+     ]
+    ]
+   },
+   "sample": {
+    "title": "Medical Laboratory Scientist / Technician or Laboratory Technologist",
+    "company": "Marshfield Clinic",
+    "description_start": "Careers With Purpose Sanford Health, the largest rural health system in the United States, is dedicated to transforming the health care experience and providing access to world-class health care in America’s heartland. Facility: Marsh Med Ctr Minocqua Location: Minocqua, WI Address: 9576 WI-70, Minocqua, WI 54548, USA Shift: 10 Hours - Evening Shif"
+   },
+   "with_non_predicted_salary": 78
+  }
+ },
+ "cv": {
+  "enhancv": {
+   "pages": 1295,
+   "unique_urls": 1295,
+   "unique_texts": 1295,
+   "pages_sharing_a_duplicate_text": 0,
+   "html_kb": {
+    "p10": 519,
+    "median": 572,
+    "p90": 680,
+    "max": 1319
+   },
+   "words": {
+    "p10": 447,
+    "median": 484,
+    "p90": 525,
+    "max": 717
+   },
+   "distinct_labels": 1295,
+   "labels_top": [
+    [
+     "qa-analyst",
+     1
+    ],
+    [
+     "purchasing-director",
+     1
+    ],
+    [
+     "financial-operations-manager",
+     1
+    ],
+    [
+     "ux-ui-designer-resume",
+     1
+    ],
+    [
+     "electrical-project-manager",
+     1
+    ],
+    [
+     "art-teacher",
+     1
+    ],
+    [
+     "geotechnical-engineering",
+     1
+    ],
+    [
+     "entry-level-digital-marketing",
+     1
+    ]
+   ],
+   "labels_smallest": [
+    [
+     "help-desk-manager",
+     1
+    ],
+    [
+     "apple-retail",
+     1
+    ],
+    [
+     "cognos-developer",
+     1
+    ]
+   ],
+   "section_words_present": {
+    "has_experience": 1295,
+    "has_education": 1294,
+    "has_skills": 1290
+   },
+   "contact_details_in_unscrubbed_text": {
+    "emails_found": 1295,
+    "emails_cvs": 1295,
+    "phones_found": 1277,
+    "phones_cvs": 1275,
+    "urls_found": 429,
+    "urls_cvs": 180
+   },
+   "latest_year_counts": {
+    "2017": 1,
+    "2019": 4,
+    "2020": 8,
+    "2021": 9,
+    "2022": 5,
+    "2023": 146,
+    "2024": 248,
+    "2025": 513,
+    "2026": 361
+   },
+   "title_phrase_in_text": 1116,
+   "with_skill_list": 822,
+   "sample_text_start": "Amelia Miller\nQA Analyst | Software Testing | Automation\n+1-(234)-555-1234\nhelp@enhancv.com\nlinkedin.com\nSan Francisco, California\nSummary\nDriven QA Analyst with over 7 years of experience in ensuring the quality of health-focused applications. Experts in both manual and automated testing using Selenium, with a knack for problem-solving and teamwork that resolves software issues swiftly. Achieved "
+  },
+  "hireitpeople": {
+   "pages": 800,
+   "unique_urls": 800,
+   "unique_texts": 399,
+   "pages_sharing_a_duplicate_text": 591,
+   "html_kb": {
+    "p10": 51,
+    "median": 58,
+    "p90": 65,
+    "max": 143
+   },
+   "words": {
+    "p10": 634,
+    "median": 1508,
+    "p90": 2473,
+    "max": 6151
+   },
+   "distinct_labels": 27,
+   "labels_top": [
+    [
+     "88-technical-writers-resumes",
+     30
+    ],
+    [
+     "75-mainframe-resumes",
+     30
+    ],
+    [
+     "82-quality-assurance-resumes",
+     30
+    ],
+    [
+     "79-other-resumes",
+     30
+    ],
+    [
+     "85-sas-resumes",
+     30
+    ],
+    [
+     "80-peoplesoft-resumes",
+     30
+    ],
+    [
+     "74-business-intelligence-business-object-resumes",
+     30
+    ],
+    [
+     "78-oracle-dba-resumes",
+     30
+    ]
+   ],
+   "labels_smallest": [
+    [
+     "87-sql-developers-resumes",
+     30
+    ],
+    [
+     "67-quality-assurance-qa-resumes",
+     30
+    ],
+    [
+     "91-hot-resumes",
+     20
+    ]
+   ],
+   "section_words_present": {
+    "has_experience": 800,
+    "has_education": 55,
+    "has_skills": 779
+   },
+   "contact_details_in_unscrubbed_text": {
+    "emails_found": 0,
+    "emails_cvs": 0,
+    "phones_found": 8,
+    "phones_cvs": 5,
+    "urls_found": 4,
+    "urls_cvs": 4
+   },
+   "latest_year_counts": {
+    "2000": 106,
+    "2002": 1,
+    "2003": 33,
+    "2004": 3,
+    "2005": 36,
+    "2007": 19,
+    "2008": 144,
+    "2009": 2,
+    "2010": 73,
+    "2011": 7,
+    "2012": 77,
+    "2013": 54,
+    "2014": 17,
+    "2015": 10,
+    "2016": 6,
+    "2017": 2,
+    "2018": 1,
+    "2020": 1,
+    "2035": 1
+   },
+   "title_phrase_in_text": null,
+   "with_skill_list": null,
+   "sample_text_start": "SUMMARY:\n15+ years as a software technical writer including 3 years as a supervising lead writer.\nManage program customer documentation scheduled updates.\nInteracted with cross - functional teams including R&D development, project management, and IT. Produced content in object oriented, module-based guides and Content Management Systems. Completed complex writing and special projects, with concern"
+  }
+ },
+ "job_overlap": {
+  "same_description_across_sources": {
+   "greenhouse&lever": 4,
+   "greenhouse&ashby": 2,
+   "greenhouse&adzuna": 0,
+   "lever&ashby": 2,
+   "lever&adzuna": 0,
+   "ashby&adzuna": 0
+  },
+  "same_company_name_across_sources": {
+   "greenhouse&lever": 10,
+   "greenhouse&ashby": 44,
+   "greenhouse&adzuna": 0,
+   "lever&ashby": 19,
+   "lever&adzuna": 2,
+   "ashby&adzuna": 4
+  }
+ }
+}
