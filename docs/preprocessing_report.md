@@ -178,7 +178,7 @@ Location examples: "Austin, Texas, United States" → US, TX; "Toronto, ON" → 
 
 ### 3.5 J6: Job family (`pipeline/label_jobs.py`, rules in `pipeline/families.py`)
 
-**Why:** the evaluation plan (`docs/modeling_and_evaluation.md`) checks whether recommended jobs are in the same field as the CV. That needs one shared list of fields for jobs and CVs.
+**Why:** the planned evaluation checks whether recommended jobs are in the same field as the CV. That needs one shared list of fields for jobs and CVs.
 
 **Field list (provisional):** Software & IT; Data & AI; Engineering (non-software); Product & Project Management; Design & Creative; Marketing & Communications; Sales & Business Development; Customer Service & Success; Finance & Accounting; HR & Recruiting; Legal & Compliance; Healthcare; Education & Training; Operations & Supply Chain; Trades, Manufacturing & Construction; Hospitality, Retail & Food Service; Administrative & Office; Executive & Strategy; Science & Research.
 

@@ -8,7 +8,7 @@ A data science course project. You give it a CV, and it recommends relevant jobs
 |---|---|---|
 | Data collection | Done | 324,858 job postings (Greenhouse, Lever, Ashby) and 2,095 CV pages (Enhancv, HireItPeople): `docs/data_report.md`, `docs/sources.md` |
 | Preprocessing | Done | 203,298 distinct jobs and 1,664 distinct CVs: `docs/preprocessing_report.md` |
-| Model and evaluation | Planned | `docs/modeling_and_evaluation.md` |
+| Model and evaluation | Planned | |
 | Web app | Planned | |
 
 ## Repository layout
@@ -37,7 +37,7 @@ Python 3.13 is the tested version.
 
 ## Getting the data
 
-`data/` is too large for git (about 16 GB) and contains CV text, so it is kept out of the repository. To work with the final job and CV tables you only need `preprocessed_final.zip` (about 240 MB): get it from the team's private shared folder and unzip it in the project folder. The full raw data can be shared the same way on request. Details are in `docs/github_setup.md`.
+`data/` is too large for git (about 16 GB) and contains CV text, so it is kept out of the repository. To work with the final job and CV tables you only need `preprocessed_final.zip` (about 240 MB): get it from the team's private shared folder and unzip it in the project folder. The full raw data can be shared the same way on request.
 
 ## Secrets
 
