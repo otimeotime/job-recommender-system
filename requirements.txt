@@ -10,9 +10,6 @@ numpy==2.5.5
 pyarrow==26.0.1
 matplotlib==3.11.2
 
-# Database (db/manage.py); PostgreSQL 16 itself is installed separately, see docs/postgres_setup.md
-psycopg[binary]==3.3.9
-
 # Model (TF-IDF, LSA, logistic regression) and evaluation
 scikit-learn==1.9.1
 scipy==1.18.1

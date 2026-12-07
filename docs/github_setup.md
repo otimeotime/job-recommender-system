@@ -6,8 +6,8 @@ For: the project owner (setting up) and teammates (joining). Repository: `https:
 
 | Content | Size | Where | Why |
 |---|---|---|---|
-| Code, tests, docs, SQL migrations, board lists, ratings | under 1 MB | **GitHub** | Small text files that change often: exactly what git is for |
-| `db_inputs.zip`: final tables plus stage logs, enough to build the database | ~240 MB | **Private Google Drive folder** | Too big for git, and contains CV text |
+| Code, tests, docs, board lists | under 1 MB | **GitHub** | Small text files that change often: exactly what git is for |
+| `preprocessed_final.zip`: the final job and CV tables plus every stage log | ~240 MB | **Private Google Drive folder** | Too big for git, and contains CV text |
 | `data/raw/`: everything as collected | 3.6 GB | **Same Drive folder, as a zip** (backup, optional for teammates) | Can't be collected again exactly (job boards change daily) |
 | `data/preprocessed/` intermediate stages | 12 GB | **Not shared** | Rebuilt from raw data by the pipeline (about 30 minutes) |
 | `.env`: passwords and API keys | tiny | **Nowhere**: each person writes their own | Secrets must never be in git |
@@ -39,7 +39,7 @@ git status --short --ignored | grep '!!'  # what is excluded: data/, .env, .venv
 git diff --cached --stat | tail -1      # total size of the commit
 
 # 4. First commit
-git commit -m "Initial commit: collection, preprocessing, database"
+git commit -m "Initial commit"
 
 # 5. Create the private GitHub repository and push (uses your logged-in GitHub CLI)
 gh repo create job-recommender-system --private --source . --remote origin --push
@@ -49,9 +49,12 @@ gh repo create job-recommender-system --private --source . --remote origin --pus
 
 ## Part B: Sharing the data (owner)
 
-1. **Make the database package:**
+1. **Zip the final tables and the stage logs:**
    ```bash
-   python -m db.manage pack                 # writes data/db_inputs.zip
+   zip -r data/preprocessed_final.zip \
+       data/preprocessed/jobs/08_final data/preprocessed/cv/06_final \
+       data/preprocessed/jobs/04_filtered/removed.csv data/preprocessed/jobs/05_deduplicated/merge_map.csv \
+       data/preprocessed/jobs/*/*_log.json data/preprocessed/cv/cv_log.json
    ```
 2. **Optional: zip the raw data as a backup:**
    ```bash
@@ -60,7 +63,7 @@ gh repo create job-recommender-system --private --source . --remote origin --pus
    (`*.zip` is in `.gitignore`, so these files can never be committed by accident.)
 3. **Upload** both files to a new Google Drive folder, for example `job-recommender-data`.
 4. **Share the folder** with your teammates' Google accounts only (*Share → add their emails → Viewer*). Do **not** use "Anyone with the link".
-5. **Each time the pipeline output changes**, run `pack` again and replace `db_inputs.zip` in the folder. Tell the team in your group chat, so they reload their databases.
+5. **Each time the pipeline output changes**, make the zip again and replace it in the folder. Tell the team in your group chat, so they download the new version.
 
 ## Part C: Adding teammates to the repository (owner)
 
@@ -87,11 +90,8 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python -m unittest discover tests                  # should end with OK
 
-# 3. Data: download db_inputs.zip from the shared Drive folder into this folder, then
-unzip db_inputs.zip                                # creates data/preprocessed/...
-
-# 4. Database: follow docs/postgres_setup.md, then docs/database.md "First-time setup"
-cp .env.example .env                               # and put your own database password in it
+# 3. Data: download preprocessed_final.zip from the shared Drive folder into this folder, then
+unzip preprocessed_final.zip                       # creates data/preprocessed/...
 ```
 
 ## Part E: Working together day to day
@@ -100,21 +100,19 @@ The rule that prevents most problems: **never work directly on `main`; use a bra
 
 ```bash
 git switch main && git pull                 # 1. start from the latest version
-git switch -c an/tfidf-baseline             # 2. a new branch: <your name>/<topic>
+git switch -c an/my-topic                   # 2. a new branch: <your name>/<topic>
 # ... edit files ...
 python -m unittest discover tests           # 3. tests still pass
 git status                                  # 4. check what changed: no data, no .env
 git add pipeline/some_file.py docs/x.md     #    add files by name rather than "git add ."
-git commit -m "Add TF-IDF baseline model"   # 5. say what the change does
-git push -u origin an/tfidf-baseline        # 6. upload the branch
+git commit -m "Describe the change"         # 5. say what the change does
+git push -u origin an/my-topic              # 6. upload the branch
 gh pr create --fill                         # 7. open a pull request (or use the link git prints)
 ```
 
-A teammate reads the pull request on GitHub and approves it, and then it is merged into `main`. Afterwards everyone runs `git switch main && git pull`, and `python -m db.manage migrate` if `db/migrations/` changed.
+A teammate reads the pull request on GitHub and approves it, and then it is merged into `main`. Afterwards everyone runs `git switch main && git pull`.
 
 **If `git pull` reports a conflict:** two people changed the same lines. Open the listed files, look for the `<<<<<<<`, `=======` and `>>>>>>>` markers, keep the right version, delete the markers, then `git add <file>` and `git commit`. Ask before choosing if you are unsure whose change is right.
-
-**Hand ratings** don't conflict, because each person writes only their own file: `python -m db.manage export-ratings --rater <yourname>`, then commit `ratings/<yourname>.csv` in a pull request.
 
 ## Before every push: a 10-second check
 
