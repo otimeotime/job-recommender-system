@@ -6,9 +6,9 @@ No authentication is needed. Each company has a "board token", which is the
 last part of its careers URL, e.g. boards.greenhouse.io/<token>.
 
 Examples:
-    python greenhouse_scraper.py --boards stripe airbnb discord
-    python greenhouse_scraper.py --boards-file boards.txt --out data/raw/jobs/greenhouse/jobs.jsonl
-    python greenhouse_scraper.py --boards stripe --format csv --out data/raw/jobs/greenhouse/jobs.csv
+    python -m collectors.greenhouse --boards stripe airbnb discord
+    python -m collectors.greenhouse --boards-file collectors/boards/greenhouse.txt --out data/raw/jobs/greenhouse/jobs.jsonl
+    python -m collectors.greenhouse --boards stripe --format csv --out data/raw/jobs/greenhouse/jobs.csv
 
 Streaming + resume: each company's jobs are appended to the output file as soon
 as that company is fetched. Progress is recorded in "<out>.progress". If the run

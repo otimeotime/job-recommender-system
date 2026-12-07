@@ -11,7 +11,7 @@ from collectors import ashby, cvs, lever
 from collectors.common import (
     USER_AGENT, FetchError, RawStore, fetch_json, make_session, read_tokens, retry_wait, run_boards,
 )
-from discover_boards import extract_token
+from collectors.discover_boards import extract_token
 
 
 def response(status=200, body=b"{}", headers=None):

@@ -2,7 +2,7 @@
 """Collect job postings from Ashby's public job board API.
 
 Example:
-    python -m collectors.ashby --boards-file ashby_boards.txt
+    python -m collectors.ashby --boards-file collectors/boards/ashby.txt
 """
 import argparse
 from urllib.parse import quote

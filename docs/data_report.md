@@ -31,7 +31,7 @@ data/
 Notes on the layout:
 - `*.progress` files let an interrupted crawl resume; `run_log.jsonl` is the per-run summary; `collect.log` is the console output.
 - `conversion_log.jsonl` in `jobs/01_csv/` still lists the Adzuna and early Greenhouse conversions, as a record of what was done before they were dropped.
-- The company lists used for collection are `boards.txt` (Greenhouse, 13,371), `lever_boards.txt` (8,929) and `ashby_boards.txt` (5,666) in the project root.
+- The company lists used for collection are in `collectors/boards/`: `greenhouse.txt` (13,371), `lever.txt` (8,929) and `ashby.txt` (5,666). (Until 2026-12-07 they were `boards.txt`, `lever_boards.txt` and `ashby_boards.txt` in the project root.)
 
 ## 2. What was collected
 

@@ -6,7 +6,7 @@ Lever site names are case-sensitive, and EU customers live on a separate host, s
 a name missing from the global host is retried on the EU host.
 
 Example:
-    python -m collectors.lever --boards-file lever_boards.txt
+    python -m collectors.lever --boards-file collectors/boards/lever.txt
 """
 import argparse
 from urllib.parse import quote

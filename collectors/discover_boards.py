@@ -10,10 +10,10 @@ Candidates are NOT guaranteed to be live boards (the index contains junk and
 closed companies). The collectors skip 404 boards automatically.
 
 Examples:
-    python discover_boards.py                       # Greenhouse, board root pages only
-    python discover_boards.py --deep                # also mine job-page URLs (slower, more tokens)
-    python discover_boards.py --source lever --deep --out lever_boards.txt
-    python discover_boards.py --source ashby --deep --out ashby_boards.txt
+    python -m collectors.discover_boards                        # Greenhouse, board root pages only
+    python -m collectors.discover_boards --deep                 # also mine job-page URLs (slower, more tokens)
+    python -m collectors.discover_boards --source lever --deep  # writes collectors/boards/lever.txt
+    python -m collectors.discover_boards --source ashby --deep  # writes collectors/boards/ashby.txt
 """
 import argparse
 import re
@@ -110,9 +110,10 @@ def cdx_pages(session, host, deep, page_size=20000, retries=4):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=sorted(SOURCES), default="greenhouse", help="Job board platform")
-    p.add_argument("--out", default="boards.txt", help="Output file, one token per line")
+    p.add_argument("--out", help="Output file, one token per line (default: collectors/boards/<source>.txt)")
     p.add_argument("--deep", action="store_true", help="Scan all URLs (incl. job pages) for more tokens; slower")
     args = p.parse_args()
+    out = args.out or f"collectors/boards/{args.source}.txt"
 
     session = requests.Session()
     session.headers["User-Agent"] = "job-recommender-research/0.1"
@@ -127,9 +128,9 @@ def main():
                     tokens.add(t)
             print(f"  {len(urls)} urls, {len(tokens) - before} new tokens ({len(tokens)} total)", file=sys.stderr)
 
-    with open(args.out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(sorted(tokens)) + "\n")
-    print(f"Wrote {len(tokens)} candidate tokens to {args.out}", file=sys.stderr)
+    print(f"Wrote {len(tokens)} candidate tokens to {out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

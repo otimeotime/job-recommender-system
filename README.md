@@ -14,12 +14,12 @@ A data science course project. You give it a CV, and it recommends relevant jobs
 ## Repository layout
 
 ```
-collectors/        job and CV collectors (Lever, Ashby, CV sites); greenhouse_scraper.py, discover_boards.py
+collectors/        job collectors (Greenhouse, Lever, Ashby), CV collector, board discovery (discover_boards.py)
+  boards/          company board names used for collection, one file per platform
 pipeline/          preprocessing stages, one script per stage (see docs/preprocessing_report.md)
 scripts/           data profiling and hand-check sampling
 tests/             unit tests: python -m unittest discover tests
 docs/              reports and guides
-*_boards.txt       company board names used for collection
 data/              NOT in git: raw and preprocessed data (see "Getting the data")
 ```
 
