@@ -1,0 +1,141 @@
+@import './styles/theme.css';
+
+:root {
+  font: 16px/145% var(--font-sans);
+  color: var(--app-text);
+  background: var(--app-bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+a { color: var(--app-primary-text); }
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+
+/* ── Trang: cuộn bên trong vùng nội dung, tiêu đề trang nằm ở thanh trên ── */
+.page {
+  height: 100%;
+  overflow: auto;
+  padding: 16px 24px 32px;
+}
+.page-inner { display: flex; flex-direction: column; gap: 16px; } /* full width, like the hub */
+
+/* ── Nút ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 8px 14px; border-radius: var(--radius-md); border: none;
+  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none;
+  background: var(--app-surface-2); color: var(--app-text);
+}
+.btn:hover:not(:disabled) { background: var(--app-surface-hover); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.sm { padding: 5px 10px; font-size: 12.5px; }
+.btn.lg { padding: 11px 16px; font-size: 14px; font-weight: 600; }
+.btn.block { width: 100%; }
+.btn.primary { background: var(--app-primary); color: var(--app-on-primary); }
+.btn.primary:hover:not(:disabled) { background: var(--app-primary-hover); }
+.btn.ghost { background: transparent; color: var(--app-text-secondary); }
+.btn.ghost:hover:not(:disabled) { background: var(--app-surface-hover); color: var(--app-text); }
+.btn.on { background: var(--app-primary-soft); color: var(--app-primary-text); }
+
+.icon-btn {
+  width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center;
+  border: none; border-radius: var(--radius-md); background: transparent;
+  color: var(--app-text-muted); cursor: pointer;
+}
+.icon-btn:hover { background: var(--app-surface-hover); color: var(--app-text); }
+
+/* ── Chọn 1 trong nhiều ── */
+.segmented { display: inline-flex; padding: 3px; background: var(--app-surface-2); border-radius: var(--radius-md); }
+.segmented.block { display: flex; }
+.segmented button {
+  flex: 1; padding: 6px 14px; border: none; border-radius: calc(var(--radius-md) - 2px);
+  background: transparent; color: var(--app-text-secondary);
+  font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.segmented button.active { background: var(--app-surface); color: var(--app-primary-text); box-shadow: var(--app-shadow-lg); }
+
+/* ── Thẻ ── */
+.card {
+  display: flex; flex-direction: column; gap: 14px; padding: 18px 20px;
+  background: var(--app-surface); border-radius: var(--radius-lg); box-shadow: var(--app-shadow);
+}
+.card h2 { font-size: 15px; font-weight: 600; color: var(--app-heading); }
+
+/* ── Form ── */
+.field-label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 500; }
+.field-label small { font-weight: 400; color: var(--app-text-muted); }
+.input, .select, .textarea {
+  width: 100%; padding: 8px 10px; border: none; border-radius: var(--radius-md);
+  background: var(--app-input-bg); color: var(--app-text); font-family: inherit; font-size: 14px;
+}
+.input::placeholder, .textarea::placeholder { color: var(--app-text-muted); }
+.select { appearance: auto; cursor: pointer; }
+.textarea { line-height: 1.5; resize: vertical; }
+.input.lg { padding: 10px 12px; font-size: 15px; }
+
+/* ── Chữ & nhãn ── */
+.mono { font-family: var(--font-mono); font-size: 12.5px; }
+.muted { color: var(--app-text-muted); }
+.small { font-size: 12.5px; }
+.tag {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-pill);
+  background: var(--app-neutral-soft); color: var(--app-text-secondary); font-size: 12px; font-weight: 600;
+  white-space: nowrap;
+}
+.tag.strong { background: var(--app-primary-soft); color: var(--app-primary-text); }
+.tag.ok { background: var(--app-success-soft); color: var(--app-success); }
+.tag.warn { background: var(--app-warning-soft); color: var(--app-warning); }
+.tag.bad { background: var(--app-danger-soft); color: var(--app-danger); }
+
+/* ── Trạng thái rỗng / lỗi / đang tải ── */
+.state {
+  padding: 40px 16px; text-align: center; font-size: 14px; color: var(--app-text-muted);
+  background: var(--app-surface); border-radius: var(--radius-lg);
+}
+.state.error { color: var(--app-danger); }
+.notice {
+  display: flex; gap: 8px; align-items: flex-start; padding: 10px 14px; border-radius: var(--radius-md);
+  font-size: 13.5px; background: var(--app-warning-soft); color: var(--app-warning);
+}
+.notice.error { background: var(--app-danger-soft); color: var(--app-danger); }
+.skeleton { display: flex; flex-direction: column; gap: 10px; }
+.skeleton i {
+  display: block; height: 14px; border-radius: var(--radius-sm); background: var(--app-surface-2);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.skeleton i:nth-child(3n) { width: 60%; }
+.skeleton i:nth-child(3n + 1) { width: 85%; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+/* ── Bảng ── */
+.table-wrap { overflow: auto; background: var(--app-surface); border-radius: var(--radius-lg); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.data-table th, .data-table td { padding: 10px 14px; text-align: left; white-space: nowrap; }
+.data-table th {
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+  color: var(--app-text-muted); background: var(--app-surface-2); position: sticky; top: 0;
+}
+.data-table td.num, .data-table th.num { text-align: right; font-family: var(--font-mono); font-size: 13px; }
+.data-table tbody tr:hover { background: var(--app-surface-hover); }
+
+/* ── Thông báo nhỏ góc dưới ── */
+.toast {
+  position: fixed; right: 20px; bottom: 20px; z-index: 1000; padding: 10px 14px; border-radius: var(--radius-md);
+  background: var(--app-primary); color: var(--app-on-primary); font-size: 13.5px; box-shadow: var(--app-shadow-lg);
+}
+.toast.error { background: var(--app-danger); color: #fff; }

@@ -17,3 +17,12 @@ scipy==1.18.1
 # Web app: CV upload and PDF text extraction
 streamlit==1.67.0
 pdfplumber==0.11.11
+
+# Web API (api/): FastAPI, SQLAlchemy (SQLite, or PostgreSQL through psycopg)
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+python-dotenv==1.2.4
+SQLAlchemy==2.1.10
+httpx==0.29.0
+psycopg[binary]==3.3.10
