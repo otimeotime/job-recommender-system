@@ -230,7 +230,3 @@ class Recommender:
         result["shared_terms"] = [self.shared_terms(vector, row, n_terms) for row in chosen]
         result["row"] = chosen
         return result.reset_index(drop=True)
-
-
-if __name__ == "__main__":
-    main()

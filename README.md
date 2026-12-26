@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-This is a data science course project repository. A user gives a CV, and the system returns the jobs that match it best. We collected 324,858 job postings from three job platforms and 2,095 CV pages from two websites. After cleaning, 203,298 jobs and 1,664 CVs are left. The system compares the words in the CV with the words in each job, using TF-IDF and cosine similarity. The result is a website that recommends jobs and shows statistics about the job market.
+This is a data science course project repository. A user gives a CV, and the system returns the jobs that match it best. We collected 324,858 job postings from three job platforms and 2,095 CV pages from two websites. After cleaning, 203,298 jobs and 1,664 CVs are left. We built two models: a baseline that compares the words of the CV and the job with TF-IDF and cosine similarity, and a hybrid model that also uses pretrained language models. The result is a website that recommends jobs and shows statistics about the job market.
 
 ## 2. Contribution
 
@@ -31,7 +31,12 @@ This is a data science course project repository. A user gives a CV, and the sys
 
 **Step 3: Build the data warehouse** (`warehouse/`). The jobs are stored in a small SQLite database, with one main table and four tables for company, job family, country and date. The Statistics page reads from it.
 
-**Step 4: Build the model** (`recommender/`). TF-IDF turns each job into a list of word weights. A word counts more if it is common in that job but rare in the others. The CV is changed in the same way, and the jobs with the highest cosine similarity are recommended. The model has not been evaluated yet.
+**Step 4: Build the models** (`recommender/`). There are two models, each in its own folder:
+
+- **TF-IDF** (`recommender/tfidf/`) turns each job into a list of word weights. A word counts more if it is common in that job but rare in the others. The CV is changed in the same way, and the jobs with the highest cosine similarity are recommended. The website uses this model.
+- **Hybrid** (`recommender/hybrid/`) adds up three scores: word similarities (TF-IDF, BM25, LSA, job family, title and seniority), the similarity of the texts under a MiniLM model that we fine-tuned, and the similarity of the job titles under JobBERT-v2. It scores the CVs of the evaluation and is not connected to the website yet.
+
+The evaluation is in `recommender/hybrid/` too. Half of the 1,544 labelled CVs are used to choose the settings and the other 772 to test the models, with the target title of the CV hidden.
 
 **Step 5: Build the website** (`app.py`, `pages/`). The site is made with Streamlit. It reads a CV as a PDF or as pasted text, and uses OCR for scanned pages. The CV is not saved.
 
@@ -72,9 +77,53 @@ You need Python 3.13 and about 2.5 GB of free memory.
 
 Upload a CV or paste its text to get jobs. Open **Statistics** in the sidebar to see the charts.
 
-## 5. References
+## 5. Train and evaluate the hybrid model
+
+This is not needed for the website. Training needs an NVIDIA graphics card and takes about two and a half hours in total. The whole data zip is needed, not only `jobs.parquet`.
+
+1. Install the extra packages:
+
+   ```bash
+   pip install -r requirements.txt -r recommender/hybrid/requirements.txt
+   ```
+
+2. Choose the settings of the word similarities and test them:
+
+   ```bash
+   python -m recommender.hybrid.experiments
+   python -m recommender.hybrid.improve
+   python -m recommender.hybrid.report
+   ```
+
+   After this step, `python -m recommender.hybrid.recommend my_cv.pdf` recommends jobs for one CV with the word similarities.
+
+3. Prepare the candidates and the text vectors, and fine-tune MiniLM:
+
+   ```bash
+   python -m recommender.hybrid.candidates
+   python -m recommender.hybrid.embed cache
+   python -m recommender.hybrid.embed encode minilm jobbert
+   python -m recommender.hybrid.finetune data
+   python -m recommender.hybrid.finetune train a-p1 --stage a
+   python -m recommender.hybrid.finetune train a1-then-b --stage b --init a-p1 --fold dev80
+   python -m recommender.hybrid.finetune train ft-ab-dev --stage b --init a-p1 --fold dev
+   python -m recommender.hybrid.finetune encode a1-then-b ft-minilm-ab-dev80 --epoch 1
+   python -m recommender.hybrid.finetune encode ft-ab-dev ft-minilm-ab --epoch 1 --selection-emb ft-minilm-ab-dev80
+   ```
+
+4. Combine the scores and compare the models:
+
+   ```bash
+   python -m recommender.hybrid.fuse
+   python -m recommender.hybrid.compare
+   ```
+
+The results are saved in `data/models/`.
+
+## 6. References
 
 - Data: [Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html), [Lever Postings API](https://github.com/lever/postings-api), [Ashby](https://www.ashbyhq.com), [Enhancv](https://enhancv.com), [HireItPeople](https://www.hireitpeople.com)
 - TF-IDF: G. Salton and C. Buckley, "Term-weighting approaches in automatic text retrieval", *Information Processing & Management*, 1988.
+- Pretrained models: [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [JobBERT-v2](https://huggingface.co/TechWolf/JobBERT-v2)
 - Finding repeated postings (MinHash): A. Broder, "On the resemblance and containment of documents", *Compression and Complexity of Sequences*, 1997.
 - Main tools: [scikit-learn](https://scikit-learn.org), [Streamlit](https://streamlit.io), [pdfplumber](https://github.com/jsvine/pdfplumber), [RapidOCR](https://github.com/RapidAI/RapidOCR)
