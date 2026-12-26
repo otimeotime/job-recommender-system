@@ -1,25 +1,7 @@
 #!/usr/bin/env python3
-"""Stage 02 (J1): map every job source onto one schema and write one combined dataset.
-
-Reads data/preprocessed/jobs/01_csv/{greenhouse,lever,ashby}.csv and writes
-data/preprocessed/jobs/02_unified/jobs.csv, plus unify_log.json with the counts.
-
-This stage only maps fields. It keeps every row and does not clean, filter, deduplicate
-or fill anything. The changes it does make:
-
-- Lever's description is assembled from descriptionPlain, the "lists" sections
-  (responsibilities, requirements; HTML list items become "- item" lines) and additionalPlain,
-  because Lever stores requirements outside descriptionPlain. When a plain-text field is empty
-  but its HTML version (description, additional) has text, the HTML is converted to text instead.
-- Dates become UTC in one format, YYYY-MM-DDTHH:MM:SSZ. A date that can't be read is kept as is
-  and counted in the log.
-- Columns ending in _raw hold the source's own value unchanged (for example "OnSite" and
-  "onsite"); standardizing them is a later stage.
-- Source-specific fields with no unified column (Greenhouse office and requisition_id, HTML
-  copies of descriptions, apply links, Ashby team-level compensation details) are left out;
-  they remain in the raw files, reachable through job_id.
-
-    python -m pipeline.unify_jobs
+"""Step 02 (J1): put the jobs of all sources into one table with the same columns. Run it with
+`python -m pipeline.unify_jobs`. Every row is kept, and columns ending in _raw hold the value as the
+source gave it.
 """
 import csv
 import json
@@ -33,28 +15,34 @@ from pathlib import Path
 from collectors.cvs import html_to_text
 from pipeline.convert_to_csv import cell
 
-IN_DIR = Path("data/preprocessed/jobs/01_csv")
-OUT_DIR = Path("data/preprocessed/jobs/02_unified")
+IN_DIR = Path("data/preprocessed/jobs/01_csv")  # folder with the CSV files of step 01
+OUT_DIR = Path("data/preprocessed/jobs/02_unified")  # output folder
 
-COLUMNS = [
+COLUMNS = [  # columns of the unified table
     "job_id", "source", "source_id", "company_key", "company_name", "title", "description",
     "department_raw", "team_raw", "location_raw", "all_locations_raw", "city_raw", "region_raw",
     "country_raw", "workplace_type_raw", "is_remote_raw", "employment_type_raw",
     "salary_min", "salary_max", "salary_currency", "salary_interval_raw",
     "posted_at", "updated_at", "url", "is_listed", "scraped_at",
 ]
-DATE_COLUMNS = ("posted_at", "updated_at", "scraped_at")
+DATE_COLUMNS = ("posted_at", "updated_at", "scraped_at")  # columns changed to UTC
 
 csv.field_size_limit(sys.maxsize)
 
 
 def js(text):
-    """Parse a JSON cell written by stage 01; an empty cell means null."""
+    """Usage: Read a JSON cell.
+    Input: text (JSON or "").
+    Output: the value, or None if the cell is empty.
+    """
     return json.loads(text) if text else None
 
 
 def to_utc(value):
-    """ISO 8601 text or epoch milliseconds to 'YYYY-MM-DDTHH:MM:SSZ'. Returns None if unreadable."""
+    """Usage: Change a date to UTC.
+    Input: value (ISO date or milliseconds).
+    Output: "YYYY-MM-DDTHH:MM:SSZ", "" if empty, or None if it cannot be read.
+    """
     if value in ("", None):
         return ""
     text = str(value)
@@ -71,6 +59,10 @@ def to_utc(value):
 
 
 def from_greenhouse(r):
+    """Usage: Map a Greenhouse row to the unified columns.
+    Input: r (row).
+    Output: a dict.
+    """
     return {
         "source_id": r["id"], "company_key": r["board"], "company_name": r["company"],
         "title": r["title"], "description": r["description"],
@@ -81,11 +73,18 @@ def from_greenhouse(r):
 
 
 def plain_or_html(r, plain, html):
-    """The API's plain-text field, or the HTML field converted to text when the plain one is empty."""
+    """Usage: Get a text field, or its HTML version if the text is empty.
+    Input: r (row), plain (text field), html (HTML field).
+    Output: plain text.
+    """
     return (r.get(plain) or "").strip() or html_to_text(r.get(html) or "")
 
 
 def lever_description(r):
+    """Usage: Join the parts of a Lever description into one text.
+    Input: r (row).
+    Output: the full description.
+    """
     parts = [plain_or_html(r, "descriptionPlain", "description")]
     for section in js(r.get("lists")) or []:
         heading = (section.get("text") or "").strip()
@@ -96,6 +95,10 @@ def lever_description(r):
 
 
 def from_lever(r):
+    """Usage: Map a Lever row to the unified columns.
+    Input: r (row).
+    Output: a dict.
+    """
     cats = js(r["categories"]) or {}
     salary = js(r["salaryRange"]) or {}
     return {
@@ -112,6 +115,10 @@ def from_lever(r):
 
 
 def from_ashby(r):
+    """Usage: Map an Ashby row to the unified columns.
+    Input: r (row).
+    Output: a dict.
+    """
     address = (js(r["address"]) or {}).get("postalAddress") or {}
     secondary = [s.get("location") for s in js(r["secondaryLocations"]) or [] if s.get("location")]
     locations = ([r["location"]] if r["location"] else []) + secondary
@@ -133,10 +140,15 @@ def from_ashby(r):
     }
 
 
-MAPPERS = {"greenhouse": from_greenhouse, "lever": from_lever, "ashby": from_ashby}
+MAPPERS = {  # source -> function that maps its rows
+    "greenhouse": from_greenhouse, "lever": from_lever, "ashby": from_ashby}
 
 
 def unify(in_dir=IN_DIR, out_dir=OUT_DIR, sources=tuple(MAPPERS)):
+    """Usage: Write the unified table and its log.
+    Input: in_dir (input folder), out_dir (output folder), sources (names to include).
+    Output: the log as a dict; raises ValueError if a job id repeats.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path, part = out_dir / "jobs.csv", out_dir / "jobs.csv.part"

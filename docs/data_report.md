@@ -4,7 +4,7 @@ Written 2026-11-05, after collection finished and **before any preprocessing**; 
 
 **Preprocessing finished on 2026-12-02.** Stages J2–J7 and C1–C6 below are done; their rules, results and checks are in `docs/preprocessing_report.md`. The final tables are `data/preprocessed/jobs/08_final/jobs.parquet` (203,298 jobs) and `data/preprocessed/cv/06_final/cvs.parquet` (1,664 CVs).
 
-**Changes on 2026-11-26:** Adzuna was dropped from the project and its data deleted (raw files, CSV and collector), and the early Greenhouse test pull (`initial_collection.jsonl`, 2,212 rows) was discarded. Sections 2 to 4 still describe the data as collected, including Adzuna, so the collection step can be reported; the project now uses **324,858 jobs** from Greenhouse, Lever and Ashby. All numbers come from `scripts/profile_raw.py`, which only reads the raw files (full output: `docs/raw_data_profile.json`). Rerun it with `python -m scripts.profile_raw > docs/raw_data_profile.json`.
+**Changes on 2026-11-26:** Adzuna was dropped from the project and its data deleted (raw files, CSV and collector), and the early Greenhouse test pull (`initial_collection.jsonl`, 2,212 rows) was discarded. Sections 2 to 4 still describe the data as collected, including Adzuna, so the collection step can be reported; the project now uses **324,858 jobs** from Greenhouse, Lever and Ashby. All numbers come from `collectors/profile_raw.py`, which only reads the raw files (full output: `docs/raw_data_profile.json`). Rerun it with `python -m collectors.profile_raw > docs/raw_data_profile.json`.
 
 ## 1. Where the data lives
 

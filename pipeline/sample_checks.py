@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
-"""Draw random samples from the preprocessing outputs so each rule can be checked by hand.
-
-Writes CSV files to data/preprocessed/checks/ (inside data/, so they stay private):
-  filter_<reason>.csv     30 random rows removed for each reason (J3)
-  filter_kept_borderline.csv  30 kept rows whose English share was lowest (J3)
-  dedup_near_pairs.csv    40 random near-duplicate merges: kept and merged titles and text starts (J4)
-  dedup_exact_titles.csv  40 random exact merges whose titles differ (J4)
-
-    python -m scripts.sample_checks
+"""Save random rows from steps J3 and J4, so the rules can be checked by hand. Run it with
+`python -m pipeline.sample_checks`; the files go to data/preprocessed/checks/.
 """
 import random
 from collections import defaultdict
@@ -15,11 +8,15 @@ from collections import defaultdict
 from pipeline.stage import JOBS, read_rows, row_writer
 from pipeline.text import STOPWORDS, WORD_RE
 
-OUT = JOBS.parent / "checks"
-rng = random.Random(11)
+OUT = JOBS.parent / "checks"  # output folder
+rng = random.Random(11)  # random numbers with a fixed seed, so samples repeat
 
 
 def reservoir(items, k):
+    """Usage: Pick random items from a long list without loading it all.
+    Input: items (any iterable), k (how many).
+    Output: a list of up to k items.
+    """
     sample = []
     for n, item in enumerate(items, 1):
         if len(sample) < k:
@@ -30,6 +27,10 @@ def reservoir(items, k):
 
 
 def english_share(text):
+    """Usage: Measure how English a text looks.
+    Input: text.
+    Output: share of English words among all known words, from 0 to 1.
+    """
     hits = defaultdict(int)
     for w in WORD_RE.findall(text[:20000].lower()):
         for lang, words in STOPWORDS.items():
@@ -40,6 +41,7 @@ def english_share(text):
 
 
 def filter_samples():
+    """Usage: Save samples of removed jobs and of kept jobs that look least English. Input: none. Output: none."""
     by_reason = defaultdict(list)
     for row in read_rows(JOBS / "04_filtered/removed.csv"):
         by_reason[row["reason"]].append(row)
@@ -58,6 +60,7 @@ def filter_samples():
 
 
 def dedup_samples():
+    """Usage: Save samples of merged jobs. Input: none. Output: none."""
     pairs = list(read_rows(JOBS / "05_deduplicated/merge_map.csv"))
     near = rng.sample([p for p in pairs if p["match"] == "near"], 40)
     exact = [p for p in pairs if p["match"] == "exact"]
@@ -71,6 +74,10 @@ def dedup_samples():
             "kept_text_start", "merged_text_start", "same job (y/n)"]
 
     def item(p):
+        """Usage: Put the kept and the merged job next to each other.
+        Input: p (row of merge_map.csv).
+        Output: a dict for the CSV file.
+        """
         k, m = info[p["kept_job_id"]], info[p["job_id"]]
         return {"kept_job_id": p["kept_job_id"], "kept_title": k[0], "kept_location": k[1], "merged_job_id": p["job_id"],
                 "merged_title": m[0], "merged_location": m[1], "kept_text_start": k[2], "merged_text_start": m[2]}

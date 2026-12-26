@@ -1,42 +1,8 @@
 #!/usr/bin/env python3
-"""Check that the CV parser gives the same text as preprocessing, for PDFs made in many ways.
-
-Takes a sample of preprocessed CVs (data/preprocessed/cv/06_final/cvs.parquet, column `text`),
-writes each one into PDFs the way real CVs are made, parses every PDF with
-recommender.cv_parser, and compares the result with the preprocessed text it came from.
-
-PDF makers (each puts a made-up name, email, phone number and link where preprocessing has
-[EMAIL], [PHONE] and [URL], so the parser has to remove them again):
-
-  web_classic     Chrome, one column, justified and hyphenated text, upper-case headings,
-                  a footer repeated on every page
-  web_sidebar     Chrome, full-width header, dark left sidebar (contacts, skills, education),
-                  letter-spaced headings, icons
-  web_right       Chrome, main column with a right sidebar, skills in a two-column list
-  web_three_col   Chrome, header then the body flowing through three newspaper columns
-  latex           XeLaTeX, the usual academic CV: centred name, page numbers
-  type3           matplotlib, Type 3 fonts, lines wrapped by hand
-  outlines        text drawn as shapes, no text layer at all (as some design tools export)
-  scan            the web_sidebar PDF printed and scanned: an image, slightly rotated, noisy
-  simple          the minimal PDF writer used by the unit tests
-
-Measures, per PDF maker (averaged over the CVs):
-
-  token recall / precision  share of the preprocessed text's words found in the parser output,
-                            and the reverse, using the same word pattern as scikit-learn's
-                            TF-IDF (lower case, 2+ letters or digits): what the model will see
-  line match                share of preprocessed lines found exactly in the output (case and
-                            spacing ignored): checks that paragraphs and bullets are rebuilt
-  order                     similarity of the word sequences (1 = same order)
-  sections                  share of the preprocessed CV's sections that the parser found
-  name leaked               CVs whose made-up name is still in the output
-  contacts                  [EMAIL]/[PHONE]/[URL] tokens in the output / in the preprocessed text
-
-Files go to data/parser_check/ (not in git). Needs Chrome (Windows or Linux) and XeLaTeX;
-a maker whose tool is missing is skipped.
-
-    python -m scripts.check_cv_parser                    # 20 Enhancv + 10 HireItPeople CVs
-    python -m scripts.check_cv_parser --enhancv 5 --hireitpeople 2 --makers web_sidebar scan
+"""Check how well the CV parser works on PDFs made in many ways. Run it with
+`python -m tests.check_cv_parser`; it needs Chrome and XeLaTeX, and skips a PDF type if its tool is
+missing. Each parsed text is compared with the clean CV it was made from, and the results go to
+data/parser_check/.
 """
 import argparse
 import difflib
@@ -58,25 +24,30 @@ import pandas as pd
 from recommender.cv_parser import HEADING_RE, parse_cv, split_sections
 from tests.pdf_helpers import make_pdf
 
-OUT = Path("data/parser_check")
-CVS = Path("data/preprocessed/cv/06_final/cvs.parquet")
-TOKEN_RE = re.compile(r"(?u)\b\w\w+\b")      # scikit-learn's default token pattern
-CHROME = [
+OUT = Path("data/parser_check")  # output folder
+CVS = Path("data/preprocessed/cv/06_final/cvs.parquet")  # clean CVs used as the correct text
+TOKEN_RE = re.compile(r"(?u)\b\w\w+\b")  # finds words the same way as TF-IDF does
+CHROME = [  # places where Chrome may be installed
     "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
     "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "google-chrome", "chromium", "chromium-browser",
 ]
-NAMES = ["Maria Lopez", "Daniel Kim", "Aisha Rahman", "Tomás Herrera", "Emily Carter", "Jonas Weber",
-         "Priya Nair", "Lucas Martin", "Grace O'Neill", "Hiroshi Tanaka", "Chloe Dubois", "Samuel Okafor",
-         "Nina Petrova", "Oliver Brown", "Fatima Zahra", "Ethan Walker", "Sofia Rossi", "Liam Murphy",
-         "Ava Johnson", "Mateo Silva"]
-SIDEBAR = {"skills", "education", "languages", "interests", "certifications", "awards", "references"}
+NAMES = [  # made-up names put in the PDFs
+    "Maria Lopez", "Daniel Kim", "Aisha Rahman", "Tomás Herrera", "Emily Carter", "Jonas Weber",
+    "Priya Nair", "Lucas Martin", "Grace O'Neill", "Hiroshi Tanaka", "Chloe Dubois", "Samuel Okafor",
+    "Nina Petrova", "Oliver Brown", "Fatima Zahra", "Ethan Walker", "Sofia Rossi", "Liam Murphy",
+    "Ava Johnson", "Mateo Silva"]
+SIDEBAR = {  # sections placed in the side column
+    "skills", "education", "languages", "interests", "certifications", "awards", "references"}
 
 
 # ---------- CV structure -----------------------------------------------------------------------
 
 def structure(text, seed):
-    """Split a preprocessed CV into header lines, contacts and (heading, lines) sections."""
+    """Usage: Split a clean CV into parts and add a made-up name and contacts.
+    Input: text (of the CV), seed (for the random choice).
+    Output: a dict with name, header, contacts and sections.
+    """
     rng = random.Random(seed)
     name = rng.choice(NAMES)
     slug = re.sub(r"[^a-z]+", ".", name.lower()).strip(".")
@@ -104,12 +75,20 @@ def structure(text, seed):
 
 
 def section_key(heading):
+    """Usage: Find which section a heading belongs to.
+    Input: heading.
+    Output: the section name, or "".
+    """
     return next((n for n, rx in HEADING_RE.items() if rx.match(heading)), "")
 
 
 # ---------- HTML makers (printed by Chrome) ----------------------------------------------------
 
 def html_items(lines):
+    """Usage: Turn lines into HTML paragraphs and lists.
+    Input: lines.
+    Output: HTML.
+    """
     out, items = [], []
     for line in lines:
         if line.startswith("• "):
@@ -125,19 +104,32 @@ def html_items(lines):
 
 
 def html_section(heading, lines):
+    """Usage: Make one section in HTML.
+    Input: heading, lines.
+    Output: HTML.
+    """
     return f"<section><h2>{html.escape(heading)}</h2>{html_items(lines)}</section>" if heading else html_items(lines)
 
 
 def page(style, body):
+    """Usage: Make a full HTML page.
+    Input: style (CSS), body (HTML).
+    Output: HTML.
+    """
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><style>{style}</style></head>'
             f"<body>{body}</body></html>")
 
 
-BASE = "@page{size:A4;margin:14mm 14mm 16mm 14mm} body{margin:0;font-size:10.5pt;line-height:1.35} " \
-       "ul{margin:2px 0 4px 0;padding-left:16px} p{margin:2px 0} li{margin:1px 0}"
+BASE = (  # page style shared by all HTML layouts
+    "@page{size:A4;margin:14mm 14mm 16mm 14mm} body{margin:0;font-size:10.5pt;line-height:1.35} "
+    "ul{margin:2px 0 4px 0;padding-left:16px} p{margin:2px 0} li{margin:1px 0}")
 
 
 def web_classic(cv):
+    """Usage: Make a CV with one column.
+    Input: cv (from structure).
+    Output: HTML.
+    """
     style = BASE + ("body{font-family:Georgia,'Times New Roman',serif;text-align:justify;hyphens:auto} "
                     "h1{font-size:24pt;margin:0;text-align:center} .head{text-align:center;color:#444} "
                     "h2{font-size:11.5pt;text-transform:uppercase;border-bottom:1px solid #999;margin:10px 0 4px} "
@@ -151,6 +143,10 @@ def web_classic(cv):
 
 
 def web_sidebar(cv):
+    """Usage: Make a CV with a dark left side column.
+    Input: cv (from structure).
+    Output: HTML.
+    """
     style = BASE + ("body{font-family:'Segoe UI',Calibri,Arial,sans-serif} .top{padding:4px 0 10px} "
                     "h1{font-size:28pt;margin:0;letter-spacing:1px} .headline{font-size:12pt;color:#2b6cb0} "
                     ".grid{display:grid;grid-template-columns:32% minmax(0,1fr);column-gap:18px} "
@@ -168,6 +164,10 @@ def web_sidebar(cv):
 
 
 def web_right(cv):
+    """Usage: Make a CV with a right side column.
+    Input: cv (from structure).
+    Output: HTML.
+    """
     style = BASE + ("body{font-family:Calibri,Arial,sans-serif} .grid{display:grid;grid-template-columns:64% 33%;"
                     "column-gap:3%} h1{font-size:22pt;margin:0 0 2px;text-transform:uppercase} "
                     "h2{font-size:11pt;color:#8a1538;margin:10px 0 3px} .side{border-left:2px solid #ddd;padding-left:10px} "
@@ -180,6 +180,10 @@ def web_right(cv):
 
 
 def web_three_col(cv):
+    """Usage: Make a CV with three columns.
+    Input: cv (from structure).
+    Output: HTML.
+    """
     style = BASE + ("body{font-family:Arial,sans-serif;font-size:9pt} h1{font-size:20pt;margin:0} "
                     ".flow{columns:3;column-gap:22px;margin-top:8px} h2{font-size:10pt;margin:8px 0 3px;"
                     "break-after:avoid} .head{color:#555}")
@@ -191,6 +195,10 @@ def web_three_col(cv):
 
 
 def find_chrome():
+    """Usage: Find Chrome on this computer.
+    Input: none.
+    Output: its path, or None.
+    """
     for candidate in CHROME:
         path = candidate if candidate.startswith("/") else shutil.which(candidate)
         if path and Path(path).exists():
@@ -199,10 +207,18 @@ def find_chrome():
 
 
 def windows_path(path):
+    """Usage: Change a WSL path to a Windows path.
+    Input: path.
+    Output: the Windows path as text.
+    """
     return subprocess.run(["wslpath", "-w", str(path.resolve())], capture_output=True, text=True).stdout.strip()
 
 
 def print_html(chrome, html_text, pdf_path):
+    """Usage: Print HTML to PDF with Chrome.
+    Input: chrome (its path), html_text, pdf_path (output file).
+    Output: the PDF as bytes.
+    """
     html_path = pdf_path.with_suffix(".html")
     html_path.write_text(html_text, encoding="utf-8")
     on_windows = chrome.startswith("/mnt/")
@@ -217,6 +233,10 @@ def print_html(chrome, html_text, pdf_path):
 # ---------- other makers -------------------------------------------------------------------------
 
 def tex_escape(text):
+    """Usage: Escape the special characters of LaTeX.
+    Input: text.
+    Output: the escaped text.
+    """
     out = text
     for a, b in (("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("$", r"\$"), ("#", r"\#"),
                  ("_", r"\_"), ("{", r"\{"), ("}", r"\}"), ("~", r"\textasciitilde{}"), ("^", r"\textasciicircum{}")):
@@ -225,6 +245,10 @@ def tex_escape(text):
 
 
 def latex(cv, pdf_path):
+    """Usage: Make a CV with XeLaTeX.
+    Input: cv (from structure), pdf_path (output file).
+    Output: the PDF as bytes, or None if it failed.
+    """
     if not shutil.which("xelatex"):
         return None
     body = []
@@ -257,6 +281,10 @@ def latex(cv, pdf_path):
 
 
 def wrapped_lines(cv, width):
+    """Usage: Split a CV into short lines.
+    Input: cv (from structure), width (characters per line).
+    Output: a list of (kind, text).
+    """
     import textwrap
     lines = [("name", cv["name"])] + [("text", h) for h in cv["header"]] + [("text", " | ".join(cv["contacts"]))]
     for heading, body in cv["sections"]:
@@ -269,6 +297,10 @@ def wrapped_lines(cv, width):
 
 
 def matplotlib_pdf(cv, outlines):
+    """Usage: Make a CV with matplotlib.
+    Input: cv (from structure), outlines (True = draw the text as shapes).
+    Output: the PDF as bytes.
+    """
     import matplotlib
     matplotlib.use("Agg")
     from matplotlib.backends.backend_pdf import PdfPages
@@ -310,6 +342,10 @@ def matplotlib_pdf(cv, outlines):
 
 
 def scan(pdf_bytes, seed):
+    """Usage: Make a PDF look like a scan: an image, slightly turned and noisy.
+    Input: pdf_bytes, seed (for the noise).
+    Output: the PDF as bytes.
+    """
     import pypdfium2
     from PIL import Image, ImageFilter
     rng = np.random.default_rng(seed)
@@ -330,6 +366,10 @@ def scan(pdf_bytes, seed):
 
 
 def simple(cv):
+    """Usage: Make a CV with the PDF writer of the unit tests.
+    Input: cv (from structure).
+    Output: the PDF as bytes.
+    """
     import textwrap
     lines = [line for _, text in wrapped_lines(cv, 95) for line in (textwrap.wrap(text, 95) or [""])]
     lines = [l.encode("cp1252", "replace").decode("cp1252") for l in lines]
@@ -339,14 +379,26 @@ def simple(cv):
 # ---------- comparison -----------------------------------------------------------------------------
 
 def tokens(text):
+    """Usage: Split a text into words.
+    Input: text.
+    Output: a list of words.
+    """
     return TOKEN_RE.findall(text.lower())
 
 
 def norm_line(line):
+    """Usage: Make a line lower case with single spaces.
+    Input: line.
+    Output: the changed line.
+    """
     return re.sub(r"\s+", " ", line.lower()).strip()
 
 
 def compare(target, parsed, name):
+    """Usage: Measure how close the parsed text is to the correct text.
+    Input: target (correct text), parsed (ParsedCV), name (made-up name).
+    Output: a dict of measurements.
+    """
     t, p = Counter(tokens(target)), Counter(tokens(parsed.text))
     both = sum((t & p).values())
     target_lines = Counter(norm_line(l) for l in target.split("\n") if l.strip())
@@ -369,10 +421,12 @@ def compare(target, parsed, name):
 
 # ---------- driver ---------------------------------------------------------------------------------
 
-MAKERS = ["web_classic", "web_sidebar", "web_right", "web_three_col", "latex", "type3", "outlines", "scan", "simple"]
+MAKERS = [  # all PDF types
+    "web_classic", "web_sidebar", "web_right", "web_three_col", "latex", "type3", "outlines", "scan", "simple"]
 
 
 def main():
+    """Usage: Read the command line, test all PDF types and print a summary. Input: none. Output: none."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--enhancv", type=int, default=20)
     p.add_argument("--hireitpeople", type=int, default=10)

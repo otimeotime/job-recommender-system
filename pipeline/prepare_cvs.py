@@ -1,20 +1,7 @@
 #!/usr/bin/env python3
-"""CV stages C1-C6: from raw CV pages to one table of CVs ready for matching and evaluation.
-
-Reads data/preprocessed/cv/01_csv/{enhancv,hireitpeople}.csv (raw HTML pages, one per row).
-Each stage writes its own folder, so every step can be inspected:
-
-  C1  02_text/cvs.csv            CV text taken out of the page, plus title, skills and label
-  C2  03_no_personal/cvs.csv     emails, phone numbers and links replaced by [EMAIL], [PHONE],
-                                 [URL]; the person's name removed
-  C3  04_deduplicated/cvs.csv    one row per distinct CV text; dup_group records merged pages
-  C4  05_labelled/cvs.csv        family (shared field list, pipeline/families.py)
-  C5+C6 06_final/cvs.parquet     adds text_title_hidden (the CV with its target job title
-                                 removed, for fair evaluation) and writes the final table
-
-A log for all stages is written to data/preprocessed/cv/cv_log.json.
-
-    python -m pipeline.prepare_cvs
+"""Steps C1-C6: turn the raw CV pages into one clean table. Run it with
+`python -m pipeline.prepare_cvs`. The steps take out the text, remove personal details, merge
+repeats, add a family and hide the target job title; each step saves its own folder.
 """
 import hashlib
 import json
@@ -31,12 +18,10 @@ from pipeline.families import family_of
 from pipeline.stage import CVS, Timer, read_rows, row_writer, write_log
 from pipeline.text import clean_text, norm_for_hash
 
-SITES = ("enhancv", "hireitpeople")
-NEAR_THRESHOLD = 0.9
+SITES = ("enhancv", "hireitpeople")  # CV sites to read
+NEAR_THRESHOLD = 0.9  # lowest similarity to count as the same CV
 
-# HireItPeople site categories -> family. Decided by hand from the category names.
-# 79-other and 91-hot are not fields, so those CVs get no family.
-HIP_FAMILY = {
+HIP_FAMILY = {  # HireItPeople category -> family, set by hand ("" = none)
     "63-net-developers-architects-resumes": "Software & IT",
     "64-java-developers-architects-resumes": "Software & IT",
     "65-informatica-developers-architects-resumes": "Data & AI",
@@ -66,22 +51,34 @@ HIP_FAMILY = {
     "91-hot-resumes": "",
 }
 
-NAME_RE = re.compile(r'<div[^>]*class="[^"]*Header[A-Za-z]*-module_name[A-Za-z]*__[^"]*"[^>]*>(.*?)</div>', re.S)
-HEADLINE_RE = re.compile(r'<div[^>]*class="[^"]*Header[A-Za-z]*-module_title__[^"]*"[^>]*>(.*?)</div>', re.S)
-PAGE_TITLE_RE = re.compile(r"^\d+\s+(.*?)\s+Resume Examples.*$", re.I)
-BARE_DOMAIN_RE = re.compile(r"^(?:[\w-]+\.)+(?:com|net|org|io|me|dev|co|ai)(?:/\S*)?$", re.I)
-HIP_FOOTER = ("Hire Now", "Report an issue")
+NAME_RE = re.compile(  # finds the person's name in an Enhancv page
+    r'<div[^>]*class="[^"]*Header[A-Za-z]*-module_name[A-Za-z]*__[^"]*"[^>]*>(.*?)</div>', re.S)
+HEADLINE_RE = re.compile(  # finds the line under the name in an Enhancv page
+    r'<div[^>]*class="[^"]*Header[A-Za-z]*-module_title__[^"]*"[^>]*>(.*?)</div>', re.S)
+PAGE_TITLE_RE = re.compile(r"^\d+\s+(.*?)\s+Resume Examples.*$", re.I)  # gets the job title from the page title
+BARE_DOMAIN_RE = re.compile(  # finds a line that is only a website address
+    r"^(?:[\w-]+\.)+(?:com|net|org|io|me|dev|co|ai)(?:/\S*)?$", re.I)
+HIP_FOOTER = ("Hire Now", "Report an issue")  # lines at the end of HireItPeople pages, removed
 
-C1_COLUMNS = ["cv_id", "site", "url", "label_raw", "title", "skills", "name", "headline", "text"]
+C1_COLUMNS = [  # columns saved by step C1
+    "cv_id", "site", "url", "label_raw", "title", "skills", "name", "headline", "text"]
 
 
 # ---------- C1: extract -------------------------------------------------------------------
 
 def strip_tags(fragment):
+    """Usage: Turn a piece of HTML into one line of text.
+    Input: fragment (HTML).
+    Output: the text.
+    """
     return clean_text(html_to_text(fragment), drop_urls=False).replace("\n", " ").strip()
 
 
 def extract_enhancv(row):
+    """Usage: Read the CV from an Enhancv page.
+    Input: row (dict with url and raw_html).
+    Output: a dict with the keys in C1_COLUMNS.
+    """
     data = json.loads(NEXT_DATA_RE.search(row["raw_html"]).group(1))["props"]["pageProps"]["data"]
     fold = data["resumeFold"]
     html = fold.get("resumeHTML") or ""
@@ -100,6 +97,10 @@ def extract_enhancv(row):
 
 
 def extract_hireitpeople(row):
+    """Usage: Read the CV from a HireItPeople page.
+    Input: row (dict with url and raw_html).
+    Output: a dict with the keys in C1_COLUMNS.
+    """
     body = HIP_BODY_RE.search(row["raw_html"]).group(0)
     lines = clean_text(html_to_text("<div " + body), drop_urls=False).split("\n")
     while lines and lines[-1].strip() in HIP_FOOTER:
@@ -116,6 +117,11 @@ def extract_hireitpeople(row):
 # ---------- C2: personal details ----------------------------------------------------------
 
 def remove_personal(cv, counts):
+    """Usage: Remove the name and replace emails, links and phone numbers with [EMAIL], [URL] and
+    [PHONE].
+    Input: cv (dict with text and name), counts (Counter, updated here).
+    Output: a copy of the CV without the name.
+    """
     text = cv["text"]
     if cv["name"]:
         before = text
@@ -140,6 +146,10 @@ def remove_personal(cv, counts):
 # ---------- C5: hide the target title --------------------------------------------------------
 
 def title_pattern(title):
+    """Usage: Make a pattern that finds a job title in text.
+    Input: title.
+    Output: a compiled pattern, or None if the title has no words.
+    """
     words = [re.escape(w) for w in re.findall(r"[\w+#.&/-]+", title)]
     if not words:
         return None
@@ -147,7 +157,10 @@ def title_pattern(title):
 
 
 def hide_title(cv):
-    """Remove the headline line and every mention of the target title (Enhancv only)."""
+    """Usage: Remove the target job title from an Enhancv CV, so the evaluation is fair.
+    Input: cv (as a dict).
+    Output: the text without the title.
+    """
     text = cv["text"]
     if cv["site"] != "enhancv":
         return text
@@ -163,12 +176,20 @@ def hide_title(cv):
 # ---------- driver -----------------------------------------------------------------------------
 
 def write_stage(folder, rows, columns):
+    """Usage: Save the CVs of one step.
+    Input: folder (name of the step), rows (CVs as dicts), columns (columns to save).
+    Output: none.
+    """
     with row_writer(CVS / folder / "cvs.csv", columns) as write:
         for row in rows:
             write(row)
 
 
 def main():
+    """Usage: Run all CV steps and write the log.
+    Input: none.
+    Output: the log as a dict.
+    """
     timer = Timer()
     log = {}
 

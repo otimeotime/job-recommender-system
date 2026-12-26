@@ -1,22 +1,28 @@
-"""The questions the Statistics page asks the data warehouse. Each function is one query.
-
-Every query starts from dw.flat(): the fact table joined to its dimensions, one row per job.
+"""Queries used by the Statistics page. Each function asks the data warehouse one question and
+returns a table.
 """
 import pandas as pd
 from sqlalchemy import func, select
 
 from warehouse import dw
 
-MIN_SALARIES = 30  # a job family needs this many USD salaries before its quartiles are shown
+MIN_SALARIES = 30  # fewest USD salaries a family needs to be shown
 
 
 def _read(engine, query):
+    """Usage: Run a query.
+    Input: engine (database), query (SQL query).
+    Output: the result as a table.
+    """
     with engine.connect() as conn:
         return pd.DataFrame(conn.execute(query).mappings().all())
 
 
 def overview(engine):
-    """Headline numbers over all open jobs."""
+    """Usage: Get the main numbers over all open jobs.
+    Input: engine (database).
+    Output: a dict with jobs, companies, countries, with_salary, remote and newest.
+    """
     P = dw.flat()
     row = _read(engine, select(
         func.count().label("jobs"),
@@ -30,7 +36,10 @@ def overview(engine):
 
 
 def count_by(engine, column, limit=None):
-    """Jobs per value of one column, most frequent first; empty values are left out."""
+    """Usage: Count jobs per value of one column, without empty values.
+    Input: engine (database), column (its name), limit (most rows, None = all).
+    Output: a table, largest count first.
+    """
     P = dw.flat()
     value = P.c[column]
     query = (select(value.label(column), func.count().label("jobs")).where(P.c.is_active, value != "")
@@ -39,7 +48,10 @@ def count_by(engine, column, limit=None):
 
 
 def top_companies(engine, limit=15):
-    """Companies with the most jobs, by display name, or board name when there is none."""
+    """Usage: Find the companies with the most jobs.
+    Input: engine (database), limit (number of companies).
+    Output: a table with company and jobs.
+    """
     P = dw.flat()
     query = (select(P.c.company_key, P.c.company_name, func.count().label("jobs")).where(P.c.is_active)
              .group_by(P.c.company_key, P.c.company_name).order_by(func.count().desc(), P.c.company_key).limit(limit))
@@ -49,7 +61,10 @@ def top_companies(engine, limit=15):
 
 
 def by_month(engine, months=18):
-    """Jobs per posting month, for the latest months."""
+    """Usage: Count jobs per posting month.
+    Input: engine (database), months (how many of the latest months).
+    Output: a table with month and jobs, oldest first.
+    """
     P = dw.flat()
     query = (select(P.c.month, func.count().label("jobs")).where(P.c.is_active, P.c.month.is_not(None))
              .group_by(P.c.month).order_by(P.c.month.desc()).limit(months))
@@ -57,7 +72,10 @@ def by_month(engine, months=18):
 
 
 def family_by_workplace(engine):
-    """Two-way table: jobs per family and workplace type, with the share within the family."""
+    """Usage: Count jobs per family and workplace type.
+    Input: engine (database).
+    Output: a table with family, workplace_type, jobs and share within the family.
+    """
     P = dw.flat()
     query = (select(P.c.family, P.c.workplace_type, func.count().label("jobs"))
              .where(P.c.is_active, P.c.family != "").group_by(P.c.family, P.c.workplace_type))
@@ -67,9 +85,11 @@ def family_by_workplace(engine):
 
 
 def salary_by_family(engine):
-    """Quartiles of the yearly USD salary per family. A posting's salary is the middle of its range.
-
-    The query picks the rows; pandas does the quartiles, because SQLite has no median function."""
+    """Usage: Get the middle half and median of yearly USD salaries per family. A job counts with
+    the middle of its salary range.
+    Input: engine (database).
+    Output: a table with family, p25, median, p75 and jobs.
+    """
     P = dw.flat()
     rows = _read(engine, select(P.c.family, P.c.salary_min_year, P.c.salary_max_year).where(
         P.c.is_active, P.c.family != "", P.c.salary_currency == "USD", P.c.salary_max_year.is_not(None)))

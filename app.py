@@ -1,10 +1,6 @@
-"""Job recommender website: upload a CV (PDF) or paste its text, get the most similar jobs.
-
-    python -m recommender.tfidf      # once: build the TF-IDF index (data/model/tfidf/)
-    streamlit run app.py             # then open http://localhost:8501
-
-The model is version 1: TF-IDF vectors and cosine similarity (recommender/tfidf.py).
-The CV is parsed by recommender/cv_parser.py and is never written to disk.
+"""The job recommender website: upload a CV (PDF) or paste its text and get the most similar jobs.
+Build the job index once with `python -m recommender.tfidf`, then start the site with
+`streamlit run app.py`.
 """
 import re
 
@@ -16,35 +12,55 @@ from recommender.tfidf import MODEL_DIR, SNIPPET_CHARS, EmptyCVError, Recommende
 
 st.set_page_config(page_title="Job Recommender", page_icon="💼", layout="wide")
 
-WORKPLACE_LABELS = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site", "unknown": "Not stated"}
-EMPLOYMENT_LABELS = {"full_time": "Full-time", "part_time": "Part-time", "contract": "Contract",
-                     "internship": "Internship", "temporary": "Temporary",
-                     "full_or_part_time": "Full- or part-time"}
-MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|$<>~])")
+WORKPLACE_LABELS = {  # workplace code -> name shown on the page
+    "remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site", "unknown": "Not stated"}
+EMPLOYMENT_LABELS = {  # employment code -> name shown on the page
+    "full_time": "Full-time", "part_time": "Part-time", "contract": "Contract",
+    "internship": "Internship", "temporary": "Temporary",
+    "full_or_part_time": "Full- or part-time"}
+MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|$<>~])")  # finds Markdown symbols, so md() can escape them
 
 
 def md(text):
-    """Escape text for st.markdown ("$" would otherwise start a formula)."""
+    """Usage: Escape Markdown symbols so a text is shown as it is.
+    Input: text (any value).
+    Output: the escaped text.
+    """
     return MD_SPECIAL.sub(r"\\\1", str(text or ""))
 
 
 @st.cache_resource(show_spinner="Loading the job index (about 5 seconds)...")
 def load_model():
+    """Usage: Load the recommender once and keep it in the cache.
+    Input: none.
+    Output: a Recommender.
+    """
     return Recommender.load()
 
 
 @st.cache_data(show_spinner=False, max_entries=20)
 def parse_pdf(data):
+    """Usage: Read an uploaded CV and cache the result.
+    Input: data (the PDF as bytes).
+    Output: (text, pages, words, pages read by OCR, warnings).
+    """
     cv = parse_cv(data)
     return cv.text, cv.n_pages, cv.n_words, cv.ocr_pages, cv.warnings
 
 
 def txt(value):
-    """A field as text; missing values (None, NaN) become ""."""
+    """Usage: Turn a job field into text.
+    Input: value (can be None or NaN).
+    Output: the text, or "" when the value is missing.
+    """
     return "" if value is None or pd.isna(value) else str(value)
 
 
 def salary(job):
+    """Usage: Write the yearly salary of a job as text.
+    Input: job (one result row).
+    Output: the salary text, or "" when there is no salary.
+    """
     low, high, currency = job.salary_min_year, job.salary_max_year, txt(job.salary_currency)
     if pd.isna(low) and pd.isna(high):
         return ""
@@ -53,6 +69,10 @@ def salary(job):
 
 
 def show_job(job):
+    """Usage: Draw one job on the page.
+    Input: job (one result row).
+    Output: none.
+    """
     with st.container(border=True):
         left, right = st.columns([5, 1])
         with left:
@@ -73,6 +93,10 @@ def show_job(job):
 
 
 def sidebar(model):
+    """Usage: Draw the options in the sidebar.
+    Input: model (a Recommender).
+    Output: a dict of options for model.recommend().
+    """
     st.sidebar.header("Options")
     k = st.sidebar.slider("Number of jobs", 5, 50, 10, step=5)
     cap = st.sidebar.selectbox("Most jobs from one company", [1, 2, 3, 5, "No limit"], index=1)
@@ -91,7 +115,10 @@ def sidebar(model):
 
 
 def read_cv():
-    """Return (cv_text, info line, warnings), or None while there is no CV yet."""
+    """Usage: Show the upload and paste tabs and read the CV.
+    Input: none.
+    Output: (CV text, info line, warnings), or None when there is no CV yet.
+    """
     upload_tab, paste_tab = st.tabs(["Upload a PDF", "Paste text"])
     with upload_tab:
         file = st.file_uploader("Your CV as a PDF (up to 10 MB)", type=["pdf"])
@@ -113,6 +140,7 @@ def read_cv():
 
 
 def main():
+    """Usage: Draw the whole page. Input: none. Output: none."""
     st.title("Job Recommender")
     st.write("Upload your CV and get the job postings whose wording is closest to it.")
     try:

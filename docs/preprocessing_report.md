@@ -53,7 +53,7 @@ python -m pipeline.normalize_jobs    # J5, about 4 minutes
 python -m pipeline.label_jobs        # J6, about 4 minutes
 python -m pipeline.finalize_jobs     # J7, about 3 minutes
 python -m pipeline.prepare_cvs       # C1-C6, under 1 minute
-python -m scripts.sample_checks      # random samples for the hand checks in section 5
+python -m pipeline.sample_checks     # random samples for the hand checks in section 5
 python -m unittest discover tests    # 61 tests
 ```
 

@@ -1,38 +1,7 @@
 #!/usr/bin/env python3
-"""Parse an uploaded CV (PDF) into the clean text the recommender reads.
-
-The output follows the format of the preprocessed CVs (data/preprocessed/cv/06_final, column
-`text`), so the model sees the same kind of text in use as in evaluation:
-
-- one logical unit per line: a paragraph or a bullet point is one line, however long;
-- bullet points start with "• "; there are no blank lines;
-- the person's name is removed, and emails, links and phone numbers become [EMAIL], [URL] and
-  [PHONE], with the same function as preprocessing stage C2;
-- text is cleaned with the same function as stage C1 (pipeline.text.clean_text).
-
-Steps:
-  1. Open     PDFium opens the file (it tolerates damaged files and handles passwords).
-  2. Words    pdfplumber gives every word with its position and font size. A page with almost
-              no text, or with text that the font can't decode, is read by OCR instead
-              (RapidOCR, a pretrained model): scanned CVs, text drawn as shapes, broken fonts.
-  3. Layout   recursive XY-cut: the page is split at empty vertical bands (columns, sidebars)
-              and empty horizontal bands (sections), then each block is read top to bottom.
-              This gives the reading order for one, two or three columns, with or without a
-              full-width header.
-  4. Lines    words become lines; lines that were wrapped at the edge of a column are joined
-              back into one paragraph (a line-end hyphen is kept for compounds and removed for
-              broken words); letter-spaced headings ("S U M M A R Y") are joined; bullets drawn
-              as small shapes become "•".
-  5. Clean    page numbers and headers or footers repeated on every page are removed, the name
-              (the largest text at the top of page 1) is removed, bullets become "• ", icons
-              are dropped, then clean_text and the C2 personal-details step run; contact
-              details written on one line are put one per line, as in the Enhancv CVs.
-  6. Sections and checks, as before.
-
-The CV is read in memory and nothing is written to disk.
-
-    python -m recommender.cv_parser my_cv.pdf            # summary
-    python -m recommender.cv_parser my_cv.pdf --text     # also print the cleaned text
+"""Read a CV in PDF form and turn it into clean text for the recommender. Run it with
+`python -m recommender.cv_parser my_cv.pdf --text`. Pages without readable text are read with OCR,
+and names and contact details are removed.
 """
 import argparse
 import io
@@ -51,50 +20,55 @@ import pypdfium2
 from pipeline.prepare_cvs import remove_personal
 from pipeline.text import clean_text, guess_language
 
-MAX_BYTES = 10 * 1024 * 1024   # larger uploads are refused
-MAX_PAGES = 10                 # CVs are rarely longer; later pages are ignored
-MIN_WORDS = 80                 # below this the CV is accepted with a warning
+MAX_BYTES = 10 * 1024 * 1024  # largest file accepted
+MAX_PAGES = 10  # pages read; later pages are ignored
+MIN_WORDS = 80  # a CV with fewer words gets a warning
 
 # When a page is read by OCR
-MIN_PAGE_CHARS = 30            # fewer letters and digits than this: the text layer is missing
-MAX_BAD_SHARE = 0.05           # more "(cid:NN)" codes or unknown symbols than this: broken font
-OCR_SCALE = 200 / 72           # render pages at 200 dots per inch for OCR
-OCR_MIN_SCORE = 0.5            # OCR lines the model is less sure of are dropped
+MIN_PAGE_CHARS = 30  # a page with fewer letters is read with OCR
+MAX_BAD_SHARE = 0.05  # a page with more unreadable symbols is read with OCR
+OCR_SCALE = 200 / 72  # image size for OCR (200 dots per inch)
+OCR_MIN_SCORE = 0.5  # OCR lines with a lower score are dropped
 
 # Layout, in units of the page's typical word height (about the font size)
-COLUMN_GAP = 0.9               # an empty vertical band at least this wide separates columns
-PARAGRAPH_GAP = 0.8            # an empty horizontal band at least this tall separates blocks
-LINE_GAP = 0.9                 # lines closer than this can belong to one paragraph
-MIN_PARAGRAPH_WIDTH = 12       # narrower blocks (skill lists, dates) are never joined into paragraphs
-PITCH_SLACK = 0.1              # a line step this much (x font size) above the usual line pitch starts a
-PITCH_SLACK_OCR = 0.3          # new paragraph (paragraph spacing). Larger than the rounding of line
-                               # positions to pixels (about 0.07); OCR positions are rougher
+COLUMN_GAP = 0.9  # empty width that separates two columns
+PARAGRAPH_GAP = 0.8  # empty height that separates two blocks
+LINE_GAP = 0.9  # largest gap between lines of one paragraph
+MIN_PARAGRAPH_WIDTH = 12  # lines in narrower blocks are never joined
+PITCH_SLACK = 0.1  # extra line distance that starts a new paragraph
+PITCH_SLACK_OCR = 0.3  # the same for OCR pages, which are less exact
 
-BULLETS = "•●▪■◦○◆◇►▸▹➢➤✓✔∙·*–—-"
-BULLET_RE = re.compile(rf"^[ \t]*[{re.escape(BULLETS)}][ \t]*(?=\S)", re.M)
-CID_RE = re.compile(r"\(cid:\d+\)")
-PRIVATE_USE_RE = re.compile(r"[-]")       # icon fonts and Wingdings bullets
-LEADING_ICON_RE = re.compile(r"^[ \t]*[-][ \t]*(?=(?:\S+\s+){3}\S)", re.M)
-PAGE_NUMBER_RE = re.compile(r"^(?:page\s*)?[-–(]?\s*\d{1,3}\s*(?:(?:of|/)\s*\d{1,3})?\s*[-–)]?$", re.I)
-DOC_TITLE_RE = re.compile(r"^(?:resume|résumé|cv|curriculum vitae)$", re.I)
-NAME_PARTICLES = {"van", "von", "de", "da", "del", "della", "der", "den", "di", "du", "la", "le", "bin", "al", "el"}
-JOB_WORDS = set("""analyst engineer developer manager designer scientist specialist consultant director
+BULLETS = "•●▪■◦○◆◇►▸▹➢➤✓✔∙·*–—-"  # characters used as bullet points
+BULLET_RE = re.compile(rf"^[ \t]*[{re.escape(BULLETS)}][ \t]*(?=\S)", re.M)  # finds a bullet at the start of a line
+CID_RE = re.compile(r"\(cid:\d+\)")  # finds codes left by a broken font
+PRIVATE_USE_RE = re.compile(r"[-]")  # finds icon characters
+LEADING_ICON_RE = re.compile(r"^[ \t]*[-][ \t]*(?=(?:\S+\s+){3}\S)", re.M)  # finds an icon used as a bullet point
+PAGE_NUMBER_RE = re.compile(  # finds lines that are only a page number
+    r"^(?:page\s*)?[-–(]?\s*\d{1,3}\s*(?:(?:of|/)\s*\d{1,3})?\s*[-–)]?$", re.I)
+DOC_TITLE_RE = re.compile(  # finds lines that only say "CV" or "Resume"
+    r"^(?:resume|résumé|cv|curriculum vitae)$", re.I)
+NAME_PARTICLES = {  # small words that can be part of a name
+    "van", "von", "de", "da", "del", "della", "der", "den", "di", "du", "la", "le", "bin", "al", "el"}
+JOB_WORDS = set(  # words that show a line is a job title, not a name
+    """analyst engineer developer manager designer scientist specialist consultant director
 assistant intern officer coordinator administrator accountant nurse teacher architect lead head
 representative associate executive technician writer editor marketer recruiter therapist
 """.split())
-CONTINUES_RE = re.compile(r"\b(?:of|the|and|to|in|for|with|a|an|on|at|by|from|or|as|into|that|"
-                          r"which|including|such|their|our|its|across|through|using)$", re.I)
-HYPHEN_MARK = "\u00ad"           # put where a line ended in "-"; resolved once the whole CV is known
-SUFFIX_RE = re.compile(r"^[bcdfghjklmnpqrstvwxz]{0,2}(?:ment|tion|sion|ation|ing|ance|ence|ancy|ency|ity|ities|"
-                       r"ness|ally|ical|ically|able|ible|ably|ure|ive|ively|ous|ously|ize|ized|izing|ise|ised|"
-                       r"ising|ated|ating|ed|er|ers|ly|al|ial|ic|ics|ist|ism|ogy|ysis|ytics|ant|ent|ary|ory|ty|cy)s?$")
-CONTACT_TOKEN_RE = re.compile(r"\[(?:EMAIL|PHONE|URL)\]")
-CONTACT_SEPARATOR_RE = re.compile(r"\s*[|·⋅•/]\s*|\s{2,}")
-OCR_FIXES = [(re.compile(r"\bC\s?\+\s?\+"), "C++"), (re.compile(r"\bC\s#"), "C#"),
-             (re.compile(r"\bF\s#"), "F#"), (re.compile(r"(?<=\w)\s\.NET\b"), " .NET")]
+CONTINUES_RE = re.compile(  # finds a last word that shows the sentence goes on
+    r"\b(?:of|the|and|to|in|for|with|a|an|on|at|by|from|or|as|into|that|"
+    r"which|including|such|their|our|its|across|through|using)$", re.I)
+HYPHEN_MARK = "\u00ad"  # marks a line that ended in "-", see resolve_hyphens()
+SUFFIX_RE = re.compile(  # finds word endings, to join broken words
+    r"^[bcdfghjklmnpqrstvwxz]{0,2}(?:ment|tion|sion|ation|ing|ance|ence|ancy|ency|ity|ities|"
+    r"ness|ally|ical|ically|able|ible|ably|ure|ive|ively|ous|ously|ize|ized|izing|ise|ised|"
+    r"ising|ated|ating|ed|er|ers|ly|al|ial|ic|ics|ist|ism|ogy|ysis|ytics|ant|ent|ary|ory|ty|cy)s?$")
+CONTACT_TOKEN_RE = re.compile(r"\[(?:EMAIL|PHONE|URL)\]")  # finds [EMAIL], [PHONE] and [URL]
+CONTACT_SEPARATOR_RE = re.compile(r"\s*[|·⋅•/]\s*|\s{2,}")  # finds what separates contact details
+OCR_FIXES = [  # (pattern, correct text) for common OCR mistakes
+    (re.compile(r"\bC\s?\+\s?\+"), "C++"), (re.compile(r"\bC\s#"), "C#"),
+    (re.compile(r"\bF\s#"), "F#"), (re.compile(r"(?<=\w)\s\.NET\b"), " .NET")]
 
-# Section headings, matched against a whole line (case ignored, trailing ":" allowed).
-SECTION_HEADINGS = {
+SECTION_HEADINGS = {  # section -> headings that start it
     "summary": "summary|professional summary|profile|professional profile|about me|objective|"
                "career objective|career summary|personal statement",
     "experience": "experience|work experience|professional experience|employment|employment history|"
@@ -112,28 +86,35 @@ SECTION_HEADINGS = {
     "interests": "interests|hobbies|hobbies and interests",
     "references": "references",
 }
-HEADING_RE = {name: re.compile(rf"^(?:{words})\s*:?$", re.I) for name, words in SECTION_HEADINGS.items()}
+HEADING_RE = {  # section -> pattern that matches its headings
+    name: re.compile(rf"^(?:{words})\s*:?$", re.I) for name, words in SECTION_HEADINGS.items()}
 
 
 class CVParseError(ValueError):
-    """The file can't be used as a CV. The message is written for the person uploading it."""
+    """Error raised when a file cannot be used as a CV; the message is shown to the user."""
 
 
 @dataclass
 class ParsedCV:
-    text: str                                    # what the model reads
-    sections: dict = field(default_factory=dict) # section name -> text; "header" is the part before the first heading
-    n_pages: int = 0                             # pages in the file
-    n_words: int = 0
-    language: str = ""                           # code from pipeline.text.guess_language
-    ocr_pages: int = 0                           # pages read by OCR
-    name_removed: bool = False
-    warnings: list = field(default_factory=list)
+    """The result of reading a CV."""
+
+    text: str  # clean text, read by the model
+    sections: dict = field(default_factory=dict)  # section name -> text
+    n_pages: int = 0  # pages in the file
+    n_words: int = 0  # words in the text
+    language: str = ""  # language code from guess_language()
+    ocr_pages: int = 0  # pages read with OCR
+    name_removed: bool = False  # True if a name was found and removed
+    warnings: list = field(default_factory=list)  # messages shown to the user
 
 
 # ---------- 1. open --------------------------------------------------------------------------
 
 def read_bytes(source):
+    """Usage: Read a file and check that it is a PDF of allowed size.
+    Input: source (path, bytes or open file).
+    Output: the file as bytes; raises CVParseError if it is refused.
+    """
     if isinstance(source, (str, Path)):
         data = Path(source).read_bytes()
     elif isinstance(source, (bytes, bytearray)):
@@ -148,6 +129,10 @@ def read_bytes(source):
 
 
 def open_pdf(data, password=None):
+    """Usage: Open a PDF.
+    Input: data (bytes), password (or None).
+    Output: the open document; raises CVParseError if it cannot be opened.
+    """
     try:
         return pypdfium2.PdfDocument(data, password=password)
     except pypdfium2.PdfiumError as exc:
@@ -159,10 +144,18 @@ def open_pdf(data, password=None):
 # ---------- 2. words ---------------------------------------------------------------------------
 
 def is_bad_char(ch):
+    """Usage: Check if a character cannot be read.
+    Input: ch (one character).
+    Output: True or False.
+    """
     return unicodedata.category(ch) in ("Co", "Cn", "Cs") or ch == "�"
 
 
 def needs_ocr(words):
+    """Usage: Decide if a page must be read with OCR.
+    Input: words (words found on the page).
+    Output: True or False.
+    """
     text = "".join(w["text"] for w in words)
     alnum = sum(ch.isalnum() for ch in CID_RE.sub("", text))
     if alnum < MIN_PAGE_CHARS:
@@ -174,12 +167,19 @@ def needs_ocr(words):
 
 @lru_cache(maxsize=1)
 def ocr_engine():
+    """Usage: Load the OCR model once, when it is first needed.
+    Input: none.
+    Output: the OCR model.
+    """
     from rapidocr import RapidOCR   # loaded only when a page needs OCR (about 1 second)
     return RapidOCR(params={"Global.log_level": "error"})
 
 
 def ocr_words(pdfium_page):
-    """Words of a page read by OCR, with positions in points like pdfplumber's."""
+    """Usage: Read the words of a page with OCR.
+    Input: pdfium_page (the page).
+    Output: a list of words with their positions.
+    """
     image = pdfium_page.render(scale=OCR_SCALE).to_pil()
     result = ocr_engine()(image)
     if result.boxes is None:
@@ -198,10 +198,9 @@ def ocr_words(pdfium_page):
 
 
 def shape_bullets(plumber_page, words):
-    """Bullets drawn as small shapes (dots, squares) rather than as characters, as words "•".
-
-    Browsers and Word draw list bullets this way. A shape counts as a bullet when it is small and
-    roughly square, and the first word of a line follows it closely on the same line.
+    """Usage: Find bullet points that are drawn as small shapes.
+    Input: plumber_page (the page), words (words on the page).
+    Output: a list of "•" words with their positions.
     """
     try:
         shapes = plumber_page.curves + plumber_page.rects
@@ -229,12 +228,14 @@ def shape_bullets(plumber_page, words):
 
 
 def page_words(plumber_page, pdfium_page):
-    """Return (words, read_by_ocr) for one page."""
+    """Usage: Get the words of a page, with OCR if needed.
+    Input: plumber_page and pdfium_page (the same page in two libraries).
+    Output: (words, True if OCR was used).
+    """
     words = []
     if plumber_page is not None:
         try:
-            # Characters closer than 15% of the font size belong to one word. pdfplumber's
-            # default (3 points) glues words together in tightly set text such as LaTeX.
+            # The default tolerance joins separate words in tight text such as LaTeX.
             words = plumber_page.extract_words(x_tolerance_ratio=0.15, extra_attrs=["size"])
         except Exception:      # pdfminer fails on some damaged pages; OCR still works on the image
             words = []
@@ -249,7 +250,10 @@ def page_words(plumber_page, pdfium_page):
 # ---------- 3. layout ----------------------------------------------------------------------------
 
 def gaps(intervals, min_gap):
-    """Empty stretches between the merged intervals that are at least min_gap long."""
+    """Usage: Find empty spaces between intervals.
+    Input: intervals (list of (start, end)), min_gap (smallest space).
+    Output: a list of (start, end).
+    """
     intervals = sorted(intervals)
     found, end = [], intervals[0][1]
     for start, stop in intervals[1:]:
@@ -260,22 +264,33 @@ def gaps(intervals, min_gap):
 
 
 def column_gaps(words, unit):
+    """Usage: Find empty vertical bands between columns.
+    Input: words, unit (font size).
+    Output: a list of (left, right).
+    """
     return gaps([(w["x0"], w["x1"]) for w in words], COLUMN_GAP * unit) if len(words) > 1 else []
 
 
 def centre_x(w):
+    """Usage: Get the horizontal middle of a word.
+    Input: w (word).
+    Output: a number.
+    """
     return (w["x0"] + w["x1"]) / 2
 
 
 def centre_y(w):
+    """Usage: Get the vertical middle of a word.
+    Input: w (word).
+    Output: a number.
+    """
     return (w["top"] + w["bottom"]) / 2
 
 
 def header_or_footer(words, unit):
-    """Split off a full-width band above (or below) the columns, as [band, rest] in reading order.
-
-    Without this, a page with a short sidebar under a full-width header would be cut at the
-    sidebar's edge first, and the header would be read after the sidebar.
+    """Usage: Separate a full-width header or footer from the columns.
+    Input: words, unit (font size).
+    Output: two word lists in reading order, or None.
     """
     rows = gaps([(w["top"], w["bottom"]) for w in words], 0.01)
     for order in (rows, rows[::-1]):                 # header first, then footer
@@ -295,14 +310,18 @@ def header_or_footer(words, unit):
 
 
 def bounds(words):
+    """Usage: Get the left and right edge of some words.
+    Input: words.
+    Output: (left, right).
+    """
     return min(w["x0"] for w in words), max(w["x1"] for w in words)
 
 
 def xy_cut(words, unit, depth=0, edges=None):
-    """Split words into blocks in reading order (recursive XY-cut).
-
-    Returns (block, edges) pairs, where edges are the left and right edges of the column the
-    block is in: a line is wrapped when it reaches the column's edge, not the block's.
+    """Usage: Split a page into blocks in reading order, by cutting at empty bands again and again.
+    Input: words, unit (font size), depth (cuts made so far), edges (left and right edge of the
+    column).
+    Output: a list of (words, edges).
     """
     edges = edges or bounds(words)
     if len(words) < 2 or depth > 60:
@@ -320,8 +339,7 @@ def xy_cut(words, unit, depth=0, edges=None):
     rows = gaps([(w["top"], w["bottom"]) for w in words], 0.01)
     cuts = [g for g in rows if g[1] - g[0] >= PARAGRAPH_GAP * unit]
     if not cuts:
-        # No wide gap. A full-width header may sit just above two columns with a normal line
-        # gap: cut at the first gap below which (or above which) the columns appear.
+        # No wide gap: cut at the first gap that has columns above or below it.
         for g in rows:
             y = (g[0] + g[1]) / 2
             above = [w for w in words if centre_y(w) < y]
@@ -343,12 +361,15 @@ def xy_cut(words, unit, depth=0, edges=None):
 # ---------- 4. lines -----------------------------------------------------------------------------
 
 def make_line(words):
+    """Usage: Join words into one line.
+    Input: words (words of the line).
+    Output: a dict with the text, position and size.
+    """
     words = sorted(words, key=lambda w: w["x0"])
     texts = [w["text"] for w in words]
     if len(words) >= 3 and all((t.isalpha() and len(t) <= 2) or t in ":&/-" for t in texts) and \
             sum(len(t) == 1 and t.isalpha() for t in texts) >= max(3, 0.6 * len(texts)):
-        # Letter-spaced heading ("S U M M A R Y", or "E D U C AT I O N" where the font kerns a
-        # pair): join the letters, and keep a space where the gap is wider.
+        # Letter-spaced heading ("S U M M A R Y"): join the letters, keep a space at wider gaps.
         spaces = [b["x0"] - a["x1"] for a, b in zip(words, words[1:])]
         usual = statistics.median(spaces)
         text = texts[0] + "".join((" " if s > 1.8 * usual + 0.5 else "") + t for s, t in zip(spaces, texts[1:]))
@@ -361,7 +382,10 @@ def make_line(words):
 
 
 def block_lines(words):
-    """Group a block's words into lines, top to bottom."""
+    """Usage: Group the words of a block into lines.
+    Input: words.
+    Output: a list of lines, top to bottom.
+    """
     lines = []
     for w in sorted(words, key=centre_y):
         if lines and lines[-1][0]["top"] - 0.5 <= centre_y(w) <= max(x["bottom"] for x in lines[-1]) + 0.5:
@@ -372,23 +396,27 @@ def block_lines(words):
 
 
 def is_heading(text):
+    """Usage: Check if a text is a section heading.
+    Input: text.
+    Output: True or False.
+    """
     return len(text) <= 40 and any(rx.match(text.strip()) for rx in HEADING_RE.values())
 
 
 def fills_line(prev, cur, right, unit):
-    """The first word of cur would not have fitted at the end of prev: prev was wrapped."""
+    """Usage: Check if a line was full, so its text goes on in the next line.
+    Input: prev and cur (two lines), right (right edge), unit (font size).
+    Output: True or False.
+    """
     return prev["last_x1"] + 0.3 * unit + cur["first_width"] >= right - 0.5 * unit
 
 
 def joins(prev, cur, left, right, unit, max_pitch=None, sentence_rule=True, rough=False):
-    """Whether line cur continues the paragraph of line prev (prev was wrapped at the edge).
-
-    left and right are the edges of the column the lines are in. max_pitch is the largest step
-    from one line to the next, relative to the font size, that still counts as the same paragraph.
-    sentence_rule: a line ending a sentence at the edge, followed by a capital, ends the paragraph.
-    Always used when the page has no paragraph spacing to tell paragraphs apart; otherwise only
-    when the next line is short (a title, not the rest of a paragraph).
-    rough: positions come from OCR, whose boxes overlap a little and vary in height.
+    """Usage: Decide if a line belongs to the paragraph before it.
+    Input: prev (paragraph), cur (line), left and right (column edges), unit (font size), max_pitch
+    (largest line distance), sentence_rule (True = a sentence end also ends the paragraph), rough
+    (True = OCR positions).
+    Output: True or False.
     """
     min_gap, size_change = (-0.4 * unit, 0.3) if rough else (0, 0.15)
     if is_heading(prev["text"] + " " + cur["text"]) and min_gap <= cur["top"] - prev["bottom"] <= LINE_GAP * unit:
@@ -414,10 +442,9 @@ def joins(prev, cur, left, right, unit, max_pitch=None, sentence_rule=True, roug
 
 
 def usual_pitch(blocks):
-    """The step from one line to the next inside a paragraph, relative to the font size.
-
-    This is the smallest step that is common on the page, not the most common one: in a sidebar
-    where every line is its own paragraph, most steps include paragraph spacing.
+    """Usage: Find the normal distance between lines in a paragraph.
+    Input: blocks (lists of lines).
+    Output: the distance divided by the font size, or None.
     """
     steps = Counter()
     for lines in blocks:
@@ -433,10 +460,12 @@ def usual_pitch(blocks):
 
 
 def append_line(prev, line):
-    """Add line to the paragraph prev."""
+    """Usage: Add a line to a paragraph.
+    Input: prev (paragraph, changed here), line.
+    Output: none.
+    """
     if re.search(r"[^\W\d_]-$", prev["text"]) and re.match(r"[^\W\d_]", line["text"]):
-        # A line ending in "-": a word broken in two, or a compound such as "data-driven".
-        # Marked here and decided by resolve_hyphens, which sees the whole CV.
+        # A broken word or a compound such as "data-driven": resolve_hyphens() decides later.
         prev["text"] = prev["text"][:-1] + HYPHEN_MARK + line["text"]
     else:
         prev["text"] += " " + line["text"]
@@ -444,6 +473,10 @@ def append_line(prev, line):
 
 
 def paragraphs(lines, unit, edges, max_pitch=None, sentence_rule=True, rough=False):
+    """Usage: Join the lines of a block into paragraphs.
+    Input: lines, unit (font size), edges (column edges), and the options of joins().
+    Output: a list of paragraphs.
+    """
     left, right = edges
     out = []
     for line in lines:
@@ -456,6 +489,10 @@ def paragraphs(lines, unit, edges, max_pitch=None, sentence_rule=True, rough=Fal
 
 
 def page_lines(words, by_ocr=False):
+    """Usage: Turn the words of a page into paragraphs in reading order.
+    Input: words, by_ocr (True = read with OCR).
+    Output: a list of paragraphs.
+    """
     if not words:
         return []
     # The unit is the typical font size (OCR boxes are taller than the letters, so not their height).
@@ -477,10 +514,9 @@ def page_lines(words, by_ocr=False):
 
 
 def join_across_breaks(lines):
-    """Join a paragraph that runs on into the next column or page.
-
-    Only at the start of a block, when the previous line was full, does not end a sentence, and
-    either the next one starts in lower case or the previous one ends in a word like "of" or "the".
+    """Usage: Join a paragraph that goes on in the next column or page.
+    Input: lines (paragraphs of all pages).
+    Output: a new list of paragraphs.
     """
     out = []
     for line in lines:
@@ -499,12 +535,23 @@ def join_across_breaks(lines):
 # ---------- 5. clean -----------------------------------------------------------------------------
 
 def drop_page_furniture(pages):
-    """Remove page numbers and short lines repeated at the top or bottom of several pages."""
+    """Usage: Remove page numbers and repeated headers and footers.
+    Input: pages (list of (lines, height)).
+    Output: the same list without them.
+    """
     def edge(line, height):
+        """Usage: Check if a short line is at the top or bottom of the page.
+        Input: line, height (of the page).
+        Output: True or False.
+        """
         return (line["top"] < 0.08 * height or line["bottom"] > 0.92 * height) and \
             len(line["text"].split()) <= 8 and not BULLET_RE.match(line["text"])
 
     def key(text):
+        """Usage: Make lines equal if only their numbers differ.
+        Input: text.
+        Output: the text with "#" for numbers.
+        """
         return re.sub(r"\d+", "#", text.lower()).strip()
 
     repeated = Counter()
@@ -519,7 +566,10 @@ def drop_page_furniture(pages):
 
 
 def is_name_token(token):
-    """A word that can be part of a name: "Maria", "O'Neill", "McDonald", "Jean-Luc", "J.", "van"."""
+    """Usage: Check if a word can be part of a name.
+    Input: token (word).
+    Output: True or False.
+    """
     token = token.rstrip(",")
     if token.lower() in NAME_PARTICLES:
         return True
@@ -528,7 +578,10 @@ def is_name_token(token):
 
 
 def find_name(lines, height):
-    """Return the indexes of the name line(s) at the top of page 1, or []."""
+    """Usage: Find the person's name at the top of page 1.
+    Input: lines (of the page), height (of the page).
+    Output: the line numbers of the name, or an empty list.
+    """
     top = sorted(((i, l) for i, l in enumerate(lines) if l["top"] < 0.35 * height), key=lambda x: x[1]["top"])
     if not top:
         return []
@@ -537,8 +590,7 @@ def find_name(lines, height):
     if biggest >= 1.2 * body:
         chosen = [(i, l) for i, l in top if l["size"] >= 0.95 * biggest][:2]
     else:
-        # Same size as the body: accept the first line only if contact details or a section
-        # heading follow soon.
+        # Same size as the body: accept only if contact details or a heading follow soon.
         i, first = top[0]
         following = lines[i + 1:i + 5]
         if not (re.search(r"@|\+?\d[\d ()-]{7,}", " ".join(l["text"] for l in following))
@@ -554,7 +606,10 @@ def find_name(lines, height):
 
 
 def fix_pdf_text(text):
-    """Remove noise that only PDFs produce, and mark bullet points the way preprocessing does."""
+    """Usage: Remove icons and font codes, and write all bullets as "• ".
+    Input: text.
+    Output: the clean text.
+    """
     text = CID_RE.sub(" ", text)
     text = LEADING_ICON_RE.sub("• ", text)        # a Wingdings-style bullet before a sentence
     text = PRIVATE_USE_RE.sub(" ", text)           # other icons (phone, mail, LinkedIn logos)
@@ -566,11 +621,9 @@ def fix_pdf_text(text):
 
 
 def resolve_hyphens(text):
-    """Decide each line-end hyphen marked by paragraphs(): join the word, or keep the hyphen.
-
-    Joined if the joined word appears elsewhere in the CV, or the second part is a word ending
-    ("manage-ment", "organi-zation"); kept if the hyphenated form appears elsewhere, and by
-    default, since compounds ("decision-making", "cross-functional") are common in CVs.
+    """Usage: Decide if a word split at a line end keeps its hyphen.
+    Input: text (with HYPHEN_MARK).
+    Output: the text without marks.
     """
     if HYPHEN_MARK not in text:
         return text
@@ -579,6 +632,10 @@ def resolve_hyphens(text):
     hyphenated = set(re.findall(r"\w+(?:-\w+)+", rest))
 
     def decide(m):
+        """Usage: Choose the form of one split word.
+        Input: m (match with both parts).
+        Output: the word with or without the hyphen.
+        """
         a, b = m.group(1), m.group(2)
         if (a + b).lower() in plain:
             return a + b
@@ -591,9 +648,9 @@ def resolve_hyphens(text):
 
 
 def split_contacts(text):
-    """Put each [EMAIL], [PHONE] and [URL] on its own line, as in the preprocessed Enhancv CVs.
-
-    PDFs often put the contact details on one line with separators ("[PHONE] | [EMAIL] | Denver").
+    """Usage: Put each contact detail on its own line.
+    Input: text.
+    Output: the changed text.
     """
     out = []
     for line in text.split("\n"):
@@ -610,7 +667,10 @@ def split_contacts(text):
 
 
 def split_sections(text):
-    """Split text at heading lines. Repeated headings are joined; text before any heading is 'header'."""
+    """Usage: Split a CV into sections at its headings.
+    Input: text.
+    Output: a dict of section -> text; "header" is the part before the first heading.
+    """
     sections, current = {}, "header"
     for line in text.split("\n"):
         stripped = line.strip()
@@ -626,7 +686,10 @@ def split_sections(text):
 # ---------- driver -------------------------------------------------------------------------------
 
 def extract_lines(data, password=None):
-    """Return (pages as (lines, height), page count, pages read by OCR)."""
+    """Usage: Read all pages of a PDF.
+    Input: data (bytes), password (or None).
+    Output: (list of (lines, height), number of pages, pages read with OCR).
+    """
     document = open_pdf(data, password)
     n_pages = len(document)
     try:
@@ -649,7 +712,10 @@ def extract_lines(data, password=None):
 
 
 def parse_cv(source, password=None):
-    """Parse a CV PDF. Raises CVParseError if the file can't be used."""
+    """Usage: Read a CV from start to end.
+    Input: source (path, bytes or open file), password (or None).
+    Output: a ParsedCV; raises CVParseError if the file cannot be used.
+    """
     pages, n_pages, ocr_pages = extract_lines(read_bytes(source), password)
     pages = drop_page_furniture(pages)
 
@@ -688,6 +754,7 @@ def parse_cv(source, password=None):
 
 
 def main():
+    """Usage: Read a CV from the command line and print a summary. Input: none. Output: none."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("pdf", help="Path to a CV in PDF form")
     p.add_argument("--password", help="Password, if the PDF has one")

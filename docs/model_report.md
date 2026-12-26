@@ -65,7 +65,7 @@ We use it as it is, without training. Lines it is less than 50% sure of are drop
 - the name, contact details and page furniture;
 - every refusal and warning.
 
-**Parity check:** `scripts/check_cv_parser.py` measures how closely the parser reproduces the training text:
+**Parity check:** `tests/check_cv_parser.py` measures how closely the parser reproduces the training text:
 
 1. It takes 30 preprocessed CVs (20 Enhancv, 10 HireItPeople).
 2. It puts back a made-up name, email, phone number and link.

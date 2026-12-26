@@ -1,30 +1,7 @@
 #!/usr/bin/env python3
-"""Stage 05 (J4): merge duplicate postings, keeping one row per distinct job.
-
-Reads  data/preprocessed/jobs/04_filtered/jobs.csv
-Writes data/preprocessed/jobs/05_deduplicated/jobs.csv        one row per job
-       data/preprocessed/jobs/05_deduplicated/merge_map.csv   every merged row -> the row kept
-       data/preprocessed/jobs/05_deduplicated/dedup_log.json
-
-Two rows are the same job when they belong to the same company and
-  (a) exact:  their descriptions are identical after lowercasing and collapsing spaces, or
-  (b) near:   they share the same core title (the title before " - ", " | ", "(" or ",",
-              which usually holds a city or store) and their descriptions are at least
-              NEAR_THRESHOLD similar.
-Similarity is the Jaccard overlap of the sets of 5-word sequences ("shingles") in the two
-descriptions, estimated with MinHash (NUM_HASHES hash functions): the share of hash functions
-whose smallest value agrees between two texts estimates their Jaccard overlap.
-
-"Same company" uses the board name with everything except letters and digits removed, so the
-same company collected from two sources (for example Lever and Ashby) also merges.
-
-The row kept is the most recently posted one (then the longest). It gets three new columns:
-n_postings (how many rows were merged into it) and locations (every distinct location of the
-merged rows, as a JSON list), plus titles (every distinct title of the merged rows, the kept
-row's first, because a few companies reuse one text for differently titled roles). No cap per company is applied here: the cap belongs to the
-ranking step, where it limits results shown, not jobs stored.
-
-    python -m pipeline.dedup_jobs
+"""Step 05 (J4): merge repeated postings of the same company into one row. Run it with
+`python -m pipeline.dedup_jobs`. Two jobs are the same if their descriptions are equal, or if their
+titles match and their descriptions are at least 90% similar.
 """
 import hashlib
 import json
@@ -38,25 +15,32 @@ import numpy as np
 from pipeline.stage import JOBS, Timer, progress, read_rows, row_writer, write_log
 from pipeline.text import norm_for_hash, norm_key
 
-IN = JOBS / "04_filtered/jobs.csv"
-OUT_DIR = JOBS / "05_deduplicated"
-SHINGLE = 5
-NUM_HASHES = 64
-NEAR_THRESHOLD = 0.9
-_rng = np.random.default_rng(42)
-SEEDS = _rng.integers(1, 2**63, NUM_HASHES, dtype=np.uint64)
-MULTS = _rng.integers(1, 2**63, NUM_HASHES, dtype=np.uint64) | np.uint64(1)
-WORD_RE = re.compile(r"\w+")
-CORE_SPLIT_RE = re.compile(r"\s[-–—|/]\s|\(|\[|,|\|")
+IN = JOBS / "04_filtered/jobs.csv"  # filtered job table, the input
+OUT_DIR = JOBS / "05_deduplicated"  # output folder
+SHINGLE = 5  # words per word group when comparing texts
+NUM_HASHES = 64  # size of a signature; larger is more exact
+NEAR_THRESHOLD = 0.9  # lowest similarity to count as the same job
+_rng = np.random.default_rng(42)  # random numbers with a fixed seed
+SEEDS = _rng.integers(1, 2**63, NUM_HASHES, dtype=np.uint64)  # random values that make each hash different
+MULTS = _rng.integers(  # random odd values, also used by the hashes
+    1, 2**63, NUM_HASHES, dtype=np.uint64) | np.uint64(1)
+WORD_RE = re.compile(r"\w+")  # finds words
+CORE_SPLIT_RE = re.compile(r"\s[-–—|/]\s|\(|\[|,|\|")  # finds where the main part of a title ends
 
 
 def core_title(title):
-    """'Physician Assistant (PA) - Austin, TX' -> 'physician assistant'."""
+    """Usage: Get the main part of a title, without city or notes.
+    Input: title.
+    Output: the short title in lower case.
+    """
     return re.sub(r"\s+", " ", CORE_SPLIT_RE.split(title or "", maxsplit=1)[0]).strip().lower()
 
 
 def minhash(text):
-    """MinHash signature of the text's 5-word shingles (uint64 array of NUM_HASHES values)."""
+    """Usage: Make a signature of a text, so texts can be compared fast.
+    Input: text.
+    Output: an array of NUM_HASHES numbers.
+    """
     words = WORD_RE.findall(text.lower())
     if len(words) < SHINGLE:
         words = words + [""] * (SHINGLE - len(words))
@@ -74,21 +58,38 @@ def minhash(text):
 
 
 class UnionFind:
+    """Groups rows that are the same job."""
+
     def __init__(self, n):
-        self.parent = list(range(n))
+        """Usage: Start with each row in its own group.
+        Input: n (number of rows).
+        Output: none.
+        """
+        self.parent = list(range(n))  # parent of each row; a group shares one root
 
     def find(self, i):
+        """Usage: Find the group of a row.
+        Input: i (row number).
+        Output: the root row of the group.
+        """
         while self.parent[i] != i:
             self.parent[i] = self.parent[self.parent[i]]
             i = self.parent[i]
         return i
 
     def union(self, i, j):
+        """Usage: Put two rows in the same group.
+        Input: i, j (row numbers).
+        Output: none.
+        """
         self.parent[self.find(i)] = self.find(j)
 
 
 def near_pairs(indices, signatures, threshold=NEAR_THRESHOLD):
-    """Yield (i, j, similarity) for pairs in one group whose estimated similarity >= threshold."""
+    """Usage: Find similar texts in one group.
+    Input: indices (row numbers), signatures (from minhash), threshold (lowest similarity).
+    Output: yields (row, row, similarity).
+    """
     sigs = signatures[indices]
     for a in range(len(indices) - 1):
         agree = (sigs[a + 1:] == sigs[a]).mean(axis=1)
@@ -97,6 +98,10 @@ def near_pairs(indices, signatures, threshold=NEAR_THRESHOLD):
 
 
 def main():
+    """Usage: Merge repeated jobs and write the tables and the log.
+    Input: none.
+    Output: the log as a dict.
+    """
     timer = Timer()
     # Pass 1: one small record per row (no description text kept in memory).
     meta, sigs = [], []

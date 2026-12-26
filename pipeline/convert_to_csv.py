@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
-"""Stage 01: put every source into CSV, changing the format only.
-
-Reads data/raw/ (never modified) and writes data/preprocessed/<kind>/01_csv/<source>.csv.
-Nothing is cleaned, filtered, filled in, or dropped:
-
-- Each JSON field becomes a column; a field missing from a row becomes an empty cell.
-- Nested values (objects and lists) stay as JSON text in their cell.
-- null becomes an empty cell, so it can't be told apart from an empty string afterwards.
-
-Every written row is compared with its source row before the file gets its final name,
-and each conversion is recorded in conversion_log.jsonl next to the output.
-
-    python -m pipeline.convert_to_csv                # everything not yet converted
-    python -m pipeline.convert_to_csv lever --force  # redo one source
+"""Step 01: turn every raw file into CSV without changing the values. Run it with
+`python -m pipeline.convert_to_csv`, or add a source name and --force to redo one source. Each file
+is compared with its source before it is saved.
 """
 import argparse
 import csv
@@ -25,22 +14,26 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-RAW = Path("data/raw")
-OUT = Path("data/preprocessed")
-STAGE = "01_csv"
+RAW = Path("data/raw")  # folder with the raw data, the input
+OUT = Path("data/preprocessed")  # base folder of the output
+STAGE = "01_csv"  # folder name of this step
 
 csv.field_size_limit(sys.maxsize)
 
-JSONL_SOURCES = {
+JSONL_SOURCES = {  # source -> (kind, file), to convert
     "lever": ("jobs", "jobs/lever/jobs.jsonl"),
     "ashby": ("jobs", "jobs/ashby/jobs.jsonl"),
     "enhancv": ("cv", "cv/enhancv/cvs.jsonl"),
     "hireitpeople": ("cv", "cv/hireitpeople/cvs.jsonl"),
 }
-CSV_SOURCES = {"greenhouse": ("jobs", "jobs/greenhouse/jobs.csv")}  # already CSV: copied byte for byte
+CSV_SOURCES = {"greenhouse": ("jobs", "jobs/greenhouse/jobs.csv")}  # sources that are already CSV, only copied
 
 
 def cell(value):
+    """Usage: Turn a value into text for a CSV cell.
+    Input: value (any type).
+    Output: the text; None becomes "", lists and dicts become JSON.
+    """
     if value is None:
         return ""
     if isinstance(value, (dict, list)):
@@ -49,6 +42,10 @@ def cell(value):
 
 
 def read_jsonl(path):
+    """Usage: Read a JSONL file line by line.
+    Input: path (the file).
+    Output: yields one dict per line.
+    """
     with open(path, encoding="utf-8", newline="\n") as f:
         for line in f:
             if line.strip():
@@ -56,7 +53,10 @@ def read_jsonl(path):
 
 
 def discover_columns(path):
-    """Every field in the file, in order of first appearance, plus the row count."""
+    """Usage: Find all fields in a JSONL file.
+    Input: path (the file).
+    Output: (list of fields, number of rows).
+    """
     columns, rows = {}, 0
     for row in read_jsonl(path):
         columns.update(dict.fromkeys(row))
@@ -65,7 +65,10 @@ def discover_columns(path):
 
 
 def verify(src, csv_path, columns):
-    """Raise ValueError unless the CSV holds exactly the expected cells for every source row."""
+    """Usage: Check that a CSV file has the same values as its source.
+    Input: src (JSONL file), csv_path (CSV file), columns (expected columns).
+    Output: the number of rows; raises ValueError if something differs.
+    """
     with open(csv_path, encoding="utf-8", newline="") as f:
         reader = csv.reader(f)
         if next(reader, None) != columns:
@@ -81,7 +84,10 @@ def verify(src, csv_path, columns):
 
 
 def convert_jsonl(src, dst):
-    """Write src as CSV at dst, verified. A failed run leaves no file at dst."""
+    """Usage: Convert a JSONL file to CSV and check it.
+    Input: src (input file), dst (output file).
+    Output: a dict with method, rows_in, rows_out and columns.
+    """
     columns, rows = discover_columns(src)
     part = Path(f"{dst}.part")
     with open(part, "w", encoding="utf-8", newline="") as f:
@@ -95,7 +101,10 @@ def convert_jsonl(src, dst):
 
 
 def copy_csv(src, dst):
-    """Copy an existing CSV, verified byte for byte."""
+    """Usage: Copy a CSV file and check it.
+    Input: src (input file), dst (output file).
+    Output: a dict with method, rows_in, rows_out and columns.
+    """
     part = Path(f"{dst}.part")
     shutil.copyfile(src, part)
     if not filecmp.cmp(src, part, shallow=False):
@@ -109,6 +118,11 @@ def copy_csv(src, dst):
 
 
 def run_source(name, kind, src, dst_dir, action):
+    """Usage: Convert one source and log it.
+    Input: name (source), kind ("jobs" or "cv"), src (input file), dst_dir (output folder), action
+    (convert_jsonl or copy_csv).
+    Output: the log entry as a dict.
+    """
     dst = dst_dir / f"{name}.csv"
     started = time.time()
     result = action(src, dst)
@@ -124,6 +138,7 @@ def run_source(name, kind, src, dst_dir, action):
 
 
 def main():
+    """Usage: Read the command line and convert the chosen sources. Input: none. Output: none."""
     every = {**JSONL_SOURCES, **CSV_SOURCES}
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("sources", nargs="*", help=f"Default: all of {', '.join(sorted(every))}")

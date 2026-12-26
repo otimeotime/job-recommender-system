@@ -1,9 +1,6 @@
-"""Statistics page of the website: the job market in the collected postings.
-
-    python -m warehouse.dw       # once: build the data warehouse (data/warehouse/warehouse.db)
-    streamlit run app.py         # then choose "Statistics" in the sidebar
-
-Every number comes from the data warehouse (warehouse/dw.py) through warehouse/stats.py.
+"""The Statistics page of the website: charts about the collected jobs. Build the data warehouse
+once with `python -m warehouse.dw`, then run `streamlit run app.py` and choose "Statistics" in the
+sidebar.
 """
 import altair as alt
 import streamlit as st
@@ -12,17 +9,21 @@ from warehouse import dw, stats
 
 st.set_page_config(page_title="Job statistics", page_icon="📊", layout="wide")
 
-WORKPLACE = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site", "unknown": "Not stated"}
-DARK = st.context.theme.type == "dark"
-BLUE = "#338ced" if DARK else "#257de0"
-INK = "#9c9c9c" if DARK else "#666666"
-# Remote, hybrid, on-site: a colour-blind-safe order. "Not stated" is grey: it is missing data.
-WORKPLACE_COLORS = ["#338ced", "#e76624", "#00a888", "#6b6b6b"] if DARK else ["#257de0", "#f47230", "#00b894", "#c4c4c4"]
+WORKPLACE = {  # workplace code -> name shown in the chart
+    "remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site", "unknown": "Not stated"}
+DARK = st.context.theme.type == "dark"  # True in dark mode, used to pick the colors
+BLUE = "#338ced" if DARK else "#257de0"  # main color of the charts
+INK = "#9c9c9c" if DARK else "#666666"  # color of the numbers next to the bars
+WORKPLACE_COLORS = [  # one color per WORKPLACE value, in the same order
+    "#338ced", "#e76624", "#00a888", "#6b6b6b"] if DARK else ["#257de0", "#f47230", "#00b894", "#c4c4c4"]
 
 
 @st.cache_data(show_spinner="Reading the data warehouse...", max_entries=2)
 def load(built_at):
-    """All tables of the page. built_at changes when the warehouse is rebuilt, which refreshes them."""
+    """Usage: Read all tables of the page and cache them.
+    Input: built_at (build time of the warehouse; a new value reloads the data).
+    Output: a dict of name -> table.
+    """
     engine = dw.open_warehouse()
     return {"overview": stats.overview(engine), "families": stats.count_by(engine, "family"),
             "countries": stats.count_by(engine, "country", limit=15), "companies": stats.top_companies(engine),
@@ -31,11 +32,18 @@ def load(built_at):
 
 
 def y_axis(column, order):
+    """Usage: Make the vertical axis of a bar chart.
+    Input: column (its name), order (the values from top to bottom).
+    Output: an Altair axis.
+    """
     return alt.Y(f"{column}:N", sort=order, title=None, axis=alt.Axis(labelLimit=240, ticks=False, domain=False))
 
 
 def bars(data, column, name):
-    """Horizontal bars, longest first, with the count at the end of each bar."""
+    """Usage: Draw a horizontal bar chart of job counts.
+    Input: data (table with a "jobs" column), column (what to count by), name (its title).
+    Output: none.
+    """
     base = alt.Chart(data).encode(
         x=alt.X("jobs:Q", title=None, axis=None, scale=alt.Scale(domain=[0, int(data["jobs"].max() * 1.15)])),
         y=y_axis(column, data[column].tolist()),
@@ -46,6 +54,10 @@ def bars(data, column, name):
 
 
 def month_columns(data):
+    """Usage: Draw the number of jobs per month.
+    Input: data (table with "month" and "jobs").
+    Output: none.
+    """
     st.altair_chart(alt.Chart(data).mark_bar(color=BLUE, size=20, cornerRadiusEnd=4).encode(
         x=alt.X("month:O", title=None, axis=alt.Axis(labelAngle=-45)),
         y=alt.Y("jobs:Q", title="Jobs", axis=alt.Axis(format=",.0f", tickCount=5)),
@@ -54,6 +66,10 @@ def month_columns(data):
 
 
 def workplace_bars(data, families):
+    """Usage: Draw the share of each workplace type per job family.
+    Input: data (table from stats.family_by_workplace), families (the order of the bars).
+    Output: none.
+    """
     data = data.assign(type=data["workplace_type"].map(WORKPLACE),
                        order=data["workplace_type"].map(list(WORKPLACE).index))
     st.altair_chart(alt.Chart(data).mark_bar(size=16, stroke="#191919" if DARK else "#ffffff", strokeWidth=1).encode(
@@ -68,7 +84,10 @@ def workplace_bars(data, families):
 
 
 def salary_ranges(data):
-    """A line from the 25th to the 75th percentile, with a dot at the median."""
+    """Usage: Draw the middle half of the salaries per family, with a dot at the median.
+    Input: data (table from stats.salary_by_family).
+    Output: none.
+    """
     order = data["family"].tolist()
     money = dict(format="$,.0f")
     base = alt.Chart(data).encode(y=y_axis("family", order), tooltip=[
@@ -83,6 +102,7 @@ def salary_ranges(data):
 
 
 def main():
+    """Usage: Draw the whole page. Input: none. Output: none."""
     st.title("Job statistics")
     try:
         built_at = dw.built_at()

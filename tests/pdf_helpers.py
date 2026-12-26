@@ -1,20 +1,21 @@
-"""Write small text PDFs for tests, with no extra libraries.
-
-Each page is a list of blocks; a block is (x, y, lines): text lines written downwards from
-(x, y) in 10-point Helvetica, 12 points apart. Text must fit Windows-1252 (Latin-1 plus
-"•", "–", "—" and curly quotes).
+"""Make small PDF files for the tests, without extra libraries. Text can only use Windows-1252
+characters.
 """
 
 
 def _escape(text):
+    """Usage: Escape the special characters of PDF text.
+    Input: text.
+    Output: the escaped text.
+    """
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def make_pdf(pages, drawings=None):
-    """pages: list of pages, each a list of (x, y, lines) blocks, or a plain list of lines.
-
-    drawings: optional list with, for each page, raw PDF drawing operators added to the page
-    (for example "52 781.5 3 3 re f", a filled 3-point square).
+    """Usage: Make a PDF from lines of text.
+    Input: pages (each a list of lines, or of (x, y, lines) blocks), drawings (PDF drawing commands
+    per page, or None).
+    Output: the PDF as bytes.
     """
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>", None,
                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]

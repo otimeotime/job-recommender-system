@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Collect job postings from Ashby's public job board API.
-
-Example:
-    python -m collectors.ashby --boards-file collectors/boards/ashby.txt
+"""Collect job postings from the public Ashby job board API. Run it with
+`python -m collectors.ashby --boards-file collectors/boards/ashby.txt`.
 """
 import argparse
 from urllib.parse import quote
 
 from collectors.common import fetch_json, make_session, read_tokens, run_boards
 
-API_URL = "https://api.ashbyhq.com/posting-api/job-board/{token}"
+API_URL = "https://api.ashbyhq.com/posting-api/job-board/{token}"  # address of one company's job board
 
 
 def fetch_board(session, token):
+    """Usage: Download all jobs of one company.
+    Input: session (web session), token (board name).
+    Output: a list of jobs, or None if the board does not exist.
+    """
     data = fetch_json(session, API_URL.format(token=quote(token, safe="")),
                       {"includeCompensation": "true"})
     if data is None:
@@ -21,6 +23,7 @@ def fetch_board(session, token):
 
 
 def main():
+    """Usage: Read the command line and collect all boards. Input: none. Output: none."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--boards", nargs="+", help="Ashby job board names")
     p.add_argument("--boards-file", help="Text file with one board name per line")

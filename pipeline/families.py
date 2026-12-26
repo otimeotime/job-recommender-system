@@ -1,16 +1,9 @@
-"""Job family rules: map a job title (or a CV's target title) to one shared list of fields.
-
-The same rules label jobs (stage J6) and CVs (stage C4), so a CV and a job can be compared by
-field in the evaluation. Rules are keyword patterns checked in order; the first that matches
-wins, so more specific patterns ("data engineer") come before general ones ("engineer").
-Anything no rule matches stays unlabelled ("").
-
-The list of families is provisional (docs/preprocessing_report.md explains it). Changing it
-means editing FAMILIES and RULES and rerunning stages J6 and C4 only.
+"""Rules that give a job title one of 19 job families, such as "Data & AI". The same rules are used
+for jobs and CVs, so the two can be compared.
 """
 import re
 
-FAMILIES = [
+FAMILIES = [  # all job families
     "Software & IT", "Data & AI", "Engineering (non-software)", "Product & Project Management",
     "Design & Creative", "Marketing & Communications", "Sales & Business Development",
     "Customer Service & Success", "Finance & Accounting", "HR & Recruiting", "Legal & Compliance",
@@ -19,9 +12,8 @@ FAMILIES = [
     "Administrative & Office", "Executive & Strategy", "Science & Research",
 ]
 
-# (family, pattern). Order matters: the first matching rule decides.
-RULES = [
-    # very specific phrases that would otherwise be caught by a broader rule below
+RULES = [  # (family, pattern) in order; the first match wins
+    # specific phrases first, before a broader rule below catches them
     ("Administrative & Office", r"executive assistant|administrative assistant|personal assistant"),
     ("Software & IT", r"\bit support|desktop support|help ?desk|service desk|\bit technician"),
     ("Sales & Business Development", r"sales engineer|solutions? (engineer|consultant)|pre-?sales|account executive|"
@@ -106,13 +98,16 @@ RULES = [
                              r"managing director|strategy|strategic|consultant|consulting|business analyst|"
                              r"principal\b|director|head of"),
 ]
-RULES = [(family, re.compile(pattern, re.I)) for family, pattern in RULES]
+RULES = [(family, re.compile(pattern, re.I)) for family, pattern in RULES]  # the same rules, compiled
 
 assert all(family in FAMILIES for family, _ in RULES)
 
 
 def family_of(title):
-    """Return (family, matched_text) for a title, or ("", "") when no rule matches."""
+    """Usage: Find the family of a title.
+    Input: title.
+    Output: (family, matched words), or ("", "") if no rule matches.
+    """
     title = title or ""
     for family, pattern in RULES:
         m = pattern.search(title)

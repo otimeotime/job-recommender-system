@@ -1,24 +1,7 @@
 #!/usr/bin/env python3
-"""Stage 07 (J6): give each job a field ("job family") from its title, then its department.
-
-Reads  data/preprocessed/jobs/06_normalized/jobs.csv
-Writes data/preprocessed/jobs/07_labelled/jobs.csv, label_log.json and
-       label_check_sample.csv (random labelled jobs for checking the rules by hand)
-
-Columns added:
-  family       one of pipeline/families.py FAMILIES, or "" when no rule matched
-  family_from  title | department | title+department | ""
-  family_rule  the words that decided it (so a wrong label can be traced to its rule)
-
-Order of evidence:
-  1. Title rules (pipeline/families.py).
-  2. If the title only matched the generic word "engineer"/"engineering", the department or team
-     decides between software and other engineering ("Platform", "Software", "Data" -> software),
-     unless the department names hardware work ("Hardware Platform", "Mechanical", "Test").
-  3. If the title matched nothing, the same rules are tried on the department, then the team.
-     Departments with no meaning ("Other", "All Departments", "222") match no rule and stay "".
-
-    python -m pipeline.label_jobs
+"""Step 07 (J6): give each job a family from its title, or from its department if the title is no
+help. Run it with `python -m pipeline.label_jobs`. It also saves a random sample to check the labels
+by hand.
 """
 import random
 import re
@@ -28,18 +11,24 @@ from itertools import chain
 from pipeline.families import FAMILIES, family_of
 from pipeline.stage import JOBS, Timer, progress, read_rows, row_writer, write_log
 
-IN = JOBS / "06_normalized/jobs.csv"
-OUT_DIR = JOBS / "07_labelled"
-SOFTWARE_DEPT_RE = re.compile(r"software|platform|infrastructure|backend|frontend|front-end|back-end|web|mobile|"
-                              r"product engineering|\bit\b|devops|security|cloud|r&d engineering|engineering$", re.I)
-DATA_DEPT_RE = re.compile(r"\bdata\b|\bai\b|machine learning|\bml\b|research", re.I)
-HARDWARE_DEPT_RE = re.compile(r"hardware|mechanical|electrical|manufactur|\btest\b|avionics|propulsion", re.I)
-GENERIC = {"engineer", "engineering"}
-SAMPLE_SIZE = 200
-SEED = 8  # first check used seed 7; a new seed gives a fresh sample after the rule fixes
+IN = JOBS / "06_normalized/jobs.csv"  # normalized job table, the input
+OUT_DIR = JOBS / "07_labelled"  # output folder
+SOFTWARE_DEPT_RE = re.compile(  # finds software departments
+    r"software|platform|infrastructure|backend|frontend|front-end|back-end|web|mobile|"
+    r"product engineering|\bit\b|devops|security|cloud|r&d engineering|engineering$", re.I)
+DATA_DEPT_RE = re.compile(r"\bdata\b|\bai\b|machine learning|\bml\b|research", re.I)  # finds data and AI departments
+HARDWARE_DEPT_RE = re.compile(  # finds hardware departments
+    r"hardware|mechanical|electrical|manufactur|\btest\b|avionics|propulsion", re.I)
+GENERIC = {"engineer", "engineering"}  # words too general to decide the family alone
+SAMPLE_SIZE = 200  # jobs in the sample to check by hand
+SEED = 8  # makes the sample repeatable (the first check used 7)
 
 
 def label(row):
+    """Usage: Find the family of one job.
+    Input: row (job as a dict).
+    Output: (family, where it was found, matched words).
+    """
     family, rule = family_of(row["title"])
     dept = " / ".join(x for x in (row["department_raw"], row["team_raw"]) if x)
     if family and rule.lower() in GENERIC and not HARDWARE_DEPT_RE.search(dept):
@@ -58,6 +47,10 @@ def label(row):
 
 
 def main():
+    """Usage: Label all jobs and write the sample and the log.
+    Input: none.
+    Output: the log as a dict.
+    """
     timer = Timer()
     counts = defaultdict(Counter)
     via = defaultdict(Counter)
