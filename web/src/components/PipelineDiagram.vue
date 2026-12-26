@@ -29,6 +29,8 @@ const focusGroup = computed(() => props.focus ?? 'model')
 const ICONS: Record<string, Component> = {
   receive: IconFileImport, extract: IconFileText, pii: IconShieldLock, family: IconTarget, skills: IconTags,
   retrieve: IconFilter, score: IconListNumbers, diversify: IconBinaryTree, save: IconDatabaseExport, model: IconCpu,
+  // steps of the hybrid model (recommender/hybrid/online.py)
+  words: IconTags, meaning: IconSparkles, titles: IconTarget,
   // employer postings (api/ingest.py)
   unify: IconTransform, clean: IconWand, filter: IconFilter, dedup: IconCopy, normalize: IconAdjustmentsHorizontal,
   label: IconTag, finalize: IconChecklist, load: IconDatabaseImport, warehouse: IconBuildingWarehouse,

@@ -34,13 +34,13 @@ This is a data science course project repository. A user gives a CV, and the sys
 **Step 4: Build the models** (`recommender/`). There are two models, each in its own folder:
 
 - **TF-IDF** (`recommender/tfidf/`) turns each job into a list of word weights. A word counts more if it is common in that job but rare in the others. The CV is changed in the same way, and the jobs with the highest cosine similarity are recommended.
-- **Hybrid** (`recommender/hybrid/`) adds up three scores: word similarities (TF-IDF, BM25, LSA, job family, title and seniority), the similarity of the texts under a MiniLM model that we fine-tuned, and the similarity of the job titles under JobBERT-v2. It scores the CVs of the evaluation.
+- **Hybrid** (`recommender/hybrid/`) adds up three scores: word similarities (TF-IDF, BM25, LSA, job family, title and seniority), the similarity of the texts under a MiniLM model that we fine-tuned, and the similarity of the job titles under JobBERT-v2.
 
 The evaluation is in `recommender/hybrid/` too. Half of the 1,544 labelled CVs are used to choose the settings and the other 772 to test the models, with the target title of the CV hidden.
 
 **Step 5: Build the website** (`api/`, `web/`). The server is written with FastAPI and the pages with Vue. Job seekers can upload a CV (PDF or text) to get matching jobs, or search the jobs themselves. Employers can post jobs, which pass through the same preprocessing steps as our own data. The website also shows statistics about the job market. An uploaded CV is not saved.
 
-The website does not use our two models yet. Until one of them is connected, it ranks jobs with simple rules (`api/recommender/mock.py`): shared skills, same job family and shared title words. A model is connected by writing a class with the methods in `api/recommender/base.py` and setting `RECOMMENDER` in the `.env` file.
+The website recommends jobs with the TF-IDF model (`recommender/tfidf/online.py`). The hybrid model can be used instead (`recommender/hybrid/online.py`), but it needs the trained files of Section 5. The setting `RECOMMENDER` in the `.env` file chooses the model.
 
 ## 4. Run the website
 
@@ -60,6 +60,8 @@ The website does not use our two models yet. Until one of them is connected, it 
 
    ```bash
    docker compose exec app python -m api.load_jobs
+   docker compose exec app python -m recommender.tfidf    # builds the TF-IDF index
+   docker compose restart app
    ```
 
 `docker compose down` stops the website.
@@ -73,9 +75,11 @@ python3 -m venv .venv
 source .venv/bin/activate        # on Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cd web && npm install && npm run build && cd ..
-python -m api.seed_demo          # made-up jobs; or: python -m api.load_jobs for the real jobs
+python -m api.seed_demo          # made-up jobs
 uvicorn api.main:app
 ```
+
+For the real jobs, run `python -m api.load_jobs` and `python -m recommender.tfidf` in place of `python -m api.seed_demo`.
 
 Then open http://localhost:8000. The settings are explained in `.env.example`.
 
@@ -87,7 +91,7 @@ python -m unittest discover -s tests -t .
 
 ## 5. Train and evaluate the hybrid model
 
-This is not needed for the website. Training needs an NVIDIA graphics card and takes about two and a half hours in total. The whole data zip is needed, not only `jobs.parquet`.
+The website does not need this unless it uses the hybrid model. Training needs an NVIDIA graphics card and takes about two and a half hours in total. The whole data zip is needed, not only `jobs.parquet`.
 
 1. Install the extra packages:
 

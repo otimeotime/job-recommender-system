@@ -234,16 +234,23 @@ class Recommender:
         # company and title number of each job
         self.postings = pd.factorize(self.jobs.company_key + "|" + self.jobs.title.str.lower().str.strip())[0]
 
+    def known_words(self, text):
+        """Usage: Count the words of a CV, and those the model knows.
+        Input: text.
+        Output: (known words, all words).
+        """
+        words = content_words(clean_cv(text))
+        return sum(w in self.vectorizer.vocabulary_ for w in words), len(words)
+
     def cv_problem(self, text):
         """Usage: Check if a CV can be used. Mostly unknown words mean it is probably not in
         English.
         Input: text.
         Output: the problem, or "" if there is none.
         """
-        words = content_words(clean_cv(text))
-        known = sum(w in self.vectorizer.vocabulary_ for w in words)
-        if words and known / len(words) < self.min_english:
-            return (f"Only {known} of the CV's {len(words)} words are known to the model. "
+        known, total = self.known_words(text)
+        if total and known / total < self.min_english:
+            return (f"Only {known} of the CV's {total} words are known to the model. "
                     "Is it in English? The model only works with English CVs.")
         if known < self.min_words:
             return (f"The CV is too short: {known} usable words, at least {self.min_words} are needed. "

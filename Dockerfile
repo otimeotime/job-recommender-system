@@ -15,6 +15,7 @@ RUN pip install --no-cache-dir -r api/requirements.txt
 # api/ reuses the team's cleaning and family rules from pipeline/ and collectors/
 COPY pipeline/ pipeline/
 COPY collectors/ collectors/
+COPY recommender/ recommender/
 COPY api/ api/
 COPY --from=web /web/dist web/dist
 EXPOSE 8000

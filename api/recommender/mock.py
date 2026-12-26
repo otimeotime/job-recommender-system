@@ -1,4 +1,4 @@
-"""A simple rule-based recommender, used until a real model is connected. Its score is 0.55 x shared
+"""A simple rule-based recommender that needs no index, used by the tests. Its score is 0.55 x shared
 skills + 0.30 x same job family + 0.15 x title words found in the CV. The same CV always gives the
 same result.
 """
@@ -8,7 +8,7 @@ from collections import Counter
 from sqlalchemy import case, func, select
 
 from api.db import Job
-from api.recommender.base import Filters, NullProgress, Progress, Recommendation, RecommendResult
+from api.recommender.base import Filters, NullProgress, Progress, Recommendation, RecommendResult, open_jobs
 from api.skills import find_skills
 from pipeline.families import family_of
 
@@ -84,15 +84,8 @@ class MockRecommender:
         limit (most jobs).
         Output: a list of rows.
         """
-        query = select(Job.job_id, Job.title, Job.company_key, Job.family,
-                       func.substr(Job.description, 1, DESCRIPTION_CHARS).label("text")
-                       ).where(Job.is_active.is_(True))
-        for column in ("country", "workplace_type", "employment_type", "family"):
-            value = getattr(filters, column)
-            if value:
-                query = query.where(getattr(Job, column) == value)
-        if filters.min_salary:
-            query = query.where(Job.salary_max_year >= filters.min_salary)
+        query = open_jobs(select(Job.job_id, Job.title, Job.company_key, Job.family,
+                                 func.substr(Job.description, 1, DESCRIPTION_CHARS).label("text")), filters)
         if exclude:
             query = query.where(Job.job_id != exclude)
         order = [Job.posted_at.desc(), Job.job_id]

@@ -6,6 +6,11 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
 
+from sqlalchemy import select
+
+from api.db import Job
+from api.skills import find_skills
+
 
 @dataclass
 class Filters:
@@ -22,6 +27,21 @@ class Filters:
         return {k: v for k, v in asdict(self).items() if v not in (None, "")}
 
 
+def open_jobs(query, filters):
+    """Usage: Limit a database query to open jobs that pass the filters.
+    Input: query (on the jobs table), filters.
+    Output: the query.
+    """
+    query = query.where(Job.is_active.is_(True))
+    for column in ("country", "workplace_type", "employment_type", "family"):
+        value = getattr(filters, column)
+        if value:
+            query = query.where(getattr(Job, column) == value)
+    if filters.min_salary:
+        query = query.where(Job.salary_max_year >= filters.min_salary)
+    return query
+
+
 @dataclass
 class Recommendation:
     """One recommended job."""
@@ -30,6 +50,25 @@ class Recommendation:
     score: float                                        # 0 to 1, higher is better
     matched_skills: list[str] = field(default_factory=list)  # skills in both the CV and the job
     reason: str = ""                                    # one short sentence for the user
+
+
+def explain_jobs(session, job_ids, scores, skills, family):
+    """Usage: Add the shared skills and a short reason to the chosen jobs.
+    Input: session, job_ids (best first), scores (0 to 1), skills and family (of the CV, or of the
+    job they are compared with).
+    Output: a list of Recommendation.
+    """
+    query = select(Job.job_id, Job.title, Job.family, Job.description).where(Job.job_id.in_(job_ids))
+    jobs = {j.job_id: j for j in session.execute(query)}
+    items = []
+    for job_id, score in zip(job_ids, scores):
+        job = jobs[job_id]
+        matched = sorted(skills & find_skills(f"{job.title}\n{job.description}"))
+        parts = [f"cùng ngành {job.family}"] if family and job.family == family else []
+        parts += [f"trùng {len(matched)} kỹ năng"] if matched else []
+        reason = " · ".join(parts) or "nội dung gần nhau"
+        items.append(Recommendation(job_id, round(min(max(float(score), 0), 1), 3), matched, reason[0].upper() + reason[1:]))
+    return items
 
 
 @dataclass

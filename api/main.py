@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api import config, dw
 from api.db import init_db
+from api.recommender import get_recommender
 from api.routers import employer, info, jobs, recommend
 
 
@@ -21,6 +22,7 @@ async def lifespan(app):
     Output: none (the server runs at yield).
     """
     init_db()
+    get_recommender()  # loaded once here: a missing model file stops the start, and no user waits for it
     dw.sync_if_needed()  # the warehouse follows the jobs table even if jobs were loaded by another tool
     yield
 

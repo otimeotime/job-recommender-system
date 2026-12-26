@@ -25,12 +25,12 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql+psycopg://jobs:jobs@db:5432/jobs
-      RECOMMENDER: ${RECOMMENDER:-mock}
+      RECOMMENDER: ${RECOMMENDER:-recommender.tfidf.online:TfidfRecommender}
       CORS_ORIGINS: http://localhost:5173
     ports:
       - "8000:8000"
     volumes:
-      - ./data:/app/data:ro
+      - ./data:/app/data
     depends_on:
       db:
         condition: service_healthy
