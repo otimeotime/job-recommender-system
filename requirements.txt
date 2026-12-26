@@ -14,13 +14,17 @@ matplotlib==3.11.2
 scikit-learn==1.9.1
 scipy==1.18.1
 
-# Data warehouse (warehouse/dw.py): SQLite, which comes with Python, or PostgreSQL through psycopg
+# Web app (api/): FastAPI, PDF text, and the database (SQLite, or PostgreSQL through psycopg)
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+python-multipart==0.0.37
+python-dotenv==1.2.4
+httpx==0.29.0
+pdfplumber==0.11.11
 SQLAlchemy==2.1.10
 psycopg[binary]==3.3.10
 
-# Web app and CV parser (recommender/cv_parser.py): PDF text, layout, and OCR for scanned CVs
-streamlit==1.67.0
-pdfplumber==0.11.11
+# CV parser (recommender/cv_parser.py): layout, and OCR for scanned CVs
 pypdfium2==5.15.2
 rapidocr==3.10.1
 onnxruntime==1.32.0

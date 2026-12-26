@@ -1,0 +1,114 @@
+/* ══════════════════════════════════════════════════════════════
+   THEME TOKENS – nguồn màu duy nhất của web.
+   Theo cùng hệ thiết kế với project "Tiếp nhận thông tin": đơn sắc đen / xám / trắng,
+   màu chỉ dùng cho TRẠNG THÁI (xanh lá = tốt, vàng = cảnh báo, đỏ = lỗi).
+   • Tầng 1: token gốc (--surface-*, --ink*, --status-*…), khác nhau giữa sáng / tối.
+   • Tầng 2: token ngữ nghĩa (--app-*), chỉ trỏ về tầng 1.
+   • Theme gắn lên <html data-theme="light|dark"> (store.ts và script trong index.html).
+   • Component chỉ dùng var(--...), không viết mã màu cứng.
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Nền & chữ ── */
+  --surface-100: #ffffff;
+  --surface-200: #f4f4f4;
+  --surface-300: #e6e6e6;
+  --ink: #0a0a0a;
+  --ink-muted: #404040;
+  --ink-subtle: #737373;
+  --line: #dde1e6;
+  --line-strong: #848e98;
+  --focus-ring: #525252;
+  --primary: #171717;
+
+  /* ── Trạng thái (luôn kèm icon hoặc chữ) ── */
+  --status-info: #525252;
+  --status-success: #15803d;
+  --status-warning: #b45309;
+  --status-danger: #dc2626;
+
+  --shadow-raised: 0 1px 2px rgba(40, 50, 59, 0.08), 0 4px 12px rgba(40, 50, 59, 0.06);
+
+  /* ── Font ── */
+  --font-sans: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+
+  /* ── Khoảng cách (bước 4px) & góc bo ── */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-pill: 999px;
+
+  /* ══ Tầng 2: token ngữ nghĩa ══ */
+  --app-chrome: #fafafa; /* sidebar + thanh trên */
+  --app-bg: var(--surface-200); /* nền trang (xám nhạt để thẻ trắng nổi lên) */
+  --app-surface: var(--surface-100); /* thẻ, popup */
+  --app-surface-2: var(--surface-200); /* thead, thanh công cụ */
+  --app-surface-hover: var(--surface-300);
+  --app-input-bg: var(--surface-300);
+  --app-overlay: rgba(15, 21, 27, 0.35);
+
+  --app-border: var(--line);
+  --app-border-strong: var(--line-strong);
+
+  --app-text: var(--ink);
+  --app-text-secondary: var(--ink-muted);
+  --app-text-muted: var(--ink-subtle);
+  --app-text-subtle: var(--line-strong);
+  --app-heading: #0a0a0a;
+
+  --app-primary: var(--primary);
+  --app-primary-hover: color-mix(in srgb, var(--primary) 85%, #000);
+  --app-primary-text: var(--primary);
+  --app-primary-soft: color-mix(in srgb, var(--primary) 10%, transparent);
+  --app-primary-soft-hover: color-mix(in srgb, var(--primary) 18%, transparent);
+  --app-on-primary: #ffffff;
+
+  --app-success: var(--status-success);
+  --app-success-soft: color-mix(in srgb, var(--status-success) 14%, transparent);
+  --app-warning: var(--status-warning);
+  --app-warning-soft: color-mix(in srgb, var(--status-warning) 14%, transparent);
+  --app-danger: var(--status-danger);
+  --app-danger-soft: color-mix(in srgb, var(--status-danger) 14%, transparent);
+  --app-neutral-soft: var(--surface-300);
+
+  --app-shadow: none;
+  --app-shadow-lg: var(--shadow-raised);
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --surface-100: #121212;
+  --surface-200: #1e1e1e;
+  --surface-300: #2b2b2b;
+  --ink: #f5f5f5;
+  --ink-muted: #c2c2c2;
+  --ink-subtle: #9a9a9a;
+  --focus-ring: #a3a3a3;
+  --primary: #e6e6e6;
+
+  --status-info: #a3a3a3;
+  --status-success: #22c55e;
+  --status-warning: #eab308;
+  --status-danger: #ef4444;
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3);
+
+  --app-chrome: #0c0c0c;
+  --app-bg: #111111;
+  --app-surface: #1f1f1f;
+  --app-surface-2: #292929;
+  --app-surface-hover: #353535;
+  --app-input-bg: #171717;
+  --app-overlay: rgba(5, 8, 11, 0.6);
+  --app-heading: #ffffff;
+  --app-primary-text: #f2f2f2;
+  --app-on-primary: #0a0a0a;
+
+  /* Không dùng viền: các khối tách nhau bằng màu nền */
+  --line: transparent;
+  --line-strong: transparent;
+
+  color-scheme: dark;
+}

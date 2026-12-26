@@ -29,53 +29,61 @@ This is a data science course project repository. A user gives a CV, and the sys
   6. Give each job one of 19 job families, such as "Data & AI".
 - CVs: take the text out of the web page, replace contact details, remove names, merge repeated CVs and add a job family.
 
-**Step 3: Build the data warehouse** (`warehouse/`). The jobs are stored in a small SQLite database, with one main table and four tables for company, job family, country and date. The Statistics page reads from it.
+**Step 3: Build the data warehouse** (`api/dw.py`). The jobs are stored in one main table and four tables for company, job family, country and date. The statistics page of the website reads from it. The folder `warehouse/` holds an earlier version that works on its own with SQLite.
 
 **Step 4: Build the models** (`recommender/`). There are two models, each in its own folder:
 
-- **TF-IDF** (`recommender/tfidf/`) turns each job into a list of word weights. A word counts more if it is common in that job but rare in the others. The CV is changed in the same way, and the jobs with the highest cosine similarity are recommended. The website uses this model.
-- **Hybrid** (`recommender/hybrid/`) adds up three scores: word similarities (TF-IDF, BM25, LSA, job family, title and seniority), the similarity of the texts under a MiniLM model that we fine-tuned, and the similarity of the job titles under JobBERT-v2. It scores the CVs of the evaluation and is not connected to the website yet.
+- **TF-IDF** (`recommender/tfidf/`) turns each job into a list of word weights. A word counts more if it is common in that job but rare in the others. The CV is changed in the same way, and the jobs with the highest cosine similarity are recommended.
+- **Hybrid** (`recommender/hybrid/`) adds up three scores: word similarities (TF-IDF, BM25, LSA, job family, title and seniority), the similarity of the texts under a MiniLM model that we fine-tuned, and the similarity of the job titles under JobBERT-v2. It scores the CVs of the evaluation.
 
 The evaluation is in `recommender/hybrid/` too. Half of the 1,544 labelled CVs are used to choose the settings and the other 772 to test the models, with the target title of the CV hidden.
 
-**Step 5: Build the website** (`app.py`, `pages/`). The site is made with Streamlit. It reads a CV as a PDF or as pasted text, and uses OCR for scanned pages. The CV is not saved.
+**Step 5: Build the website** (`api/`, `web/`). The server is written with FastAPI and the pages with Vue. Job seekers can upload a CV (PDF or text) to get matching jobs, or search the jobs themselves. Employers can post jobs, which pass through the same preprocessing steps as our own data. The website also shows statistics about the job market. An uploaded CV is not saved.
+
+The website does not use our two models yet. Until one of them is connected, it ranks jobs with simple rules (`api/recommender/mock.py`): shared skills, same job family and shared title words. A model is connected by writing a class with the methods in `api/recommender/base.py` and setting `RECOMMENDER` in the `.env` file.
 
 ## 4. Run the website
 
-You need Python 3.13 and about 2.5 GB of free memory.
+### With Docker
 
-1. Get the code and install the packages:
+1. Get the code and start the website with its PostgreSQL database:
 
    ```bash
    git clone https://github.com/otimeotime/job-recommender-system.git
    cd job-recommender-system
-   python3 -m venv .venv
-   source .venv/bin/activate        # on Windows: .venv\Scripts\activate
-   pip install -r requirements.txt
+   docker compose up -d --build
    ```
 
-2. Download the data from the link in Step 2 and put the zip file in the project folder. The website needs only one file from it:
+2. Open http://localhost:8000. The website starts with 800 made-up jobs.
+
+3. To use the real jobs, download the data from the link in Step 2, put `jobs.parquet` in `data/preprocessed/jobs/08_final/`, and run:
 
    ```bash
-   unzip preprocessed_data.zip data/preprocessed/jobs/08_final/jobs.parquet
+   docker compose exec app python -m api.load_jobs
    ```
 
-   Without `unzip`, open the zip file and copy `jobs.parquet` to the same path in the project folder.
+`docker compose down` stops the website.
 
-3. Build the data warehouse and the model. This is needed only once and takes about 2 minutes:
+### Without Docker
 
-   ```bash
-   python -m warehouse.dw
-   python -m recommender.tfidf
-   ```
+You need Python 3.13 and Node.js 22.18 or later. The data are then stored in a SQLite file, `data/app.db`.
 
-4. Start the website and open http://localhost:8501:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # on Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cd web && npm install && npm run build && cd ..
+python -m api.seed_demo          # made-up jobs; or: python -m api.load_jobs for the real jobs
+uvicorn api.main:app
+```
 
-   ```bash
-   streamlit run app.py
-   ```
+Then open http://localhost:8000. The settings are explained in `.env.example`.
 
-Upload a CV or paste its text to get jobs. Open **Statistics** in the sidebar to see the charts.
+### Tests
+
+```bash
+python -m unittest discover -s tests -t .
+```
 
 ## 5. Train and evaluate the hybrid model
 
@@ -126,4 +134,4 @@ The results are saved in `data/models/`.
 - TF-IDF: G. Salton and C. Buckley, "Term-weighting approaches in automatic text retrieval", *Information Processing & Management*, 1988.
 - Pretrained models: [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), [JobBERT-v2](https://huggingface.co/TechWolf/JobBERT-v2)
 - Finding repeated postings (MinHash): A. Broder, "On the resemblance and containment of documents", *Compression and Complexity of Sequences*, 1997.
-- Main tools: [scikit-learn](https://scikit-learn.org), [Streamlit](https://streamlit.io), [pdfplumber](https://github.com/jsvine/pdfplumber), [RapidOCR](https://github.com/RapidAI/RapidOCR)
+- Main tools: [scikit-learn](https://scikit-learn.org), [FastAPI](https://fastapi.tiangolo.com), [Vue](https://vuejs.org), [pdfplumber](https://github.com/jsvine/pdfplumber), [RapidOCR](https://github.com/RapidAI/RapidOCR)
