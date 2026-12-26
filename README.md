@@ -6,11 +6,13 @@ This is a data science course project repository. A user gives a CV, and the sys
 
 ## 2. Contribution
 
-Trinh Manh Quynh - 20226064: Data Collection, Data Preprocessing
-Le Nhu Ngoc Son - 20226066: Exploratory Data Analysis
-Bui Thi Thu Uyen - 20225537: Machine Learning Development, Evaluation
-Dang Trong Van - 20226072: Exploratory Data Analysis
-Phan Hoang Tu - 20226068: Data Warehouse, Website Development
+| No. | Full Name | Student ID | Responsibilities |
+|---:|---|---|---|
+| 1 | Trinh Manh Quynh | 20226064 | Data Collection, Data Preprocessing |
+| 2 | Le Nhu Ngoc Son | 20226066 | Exploratory Data Analysis |
+| 3 | Bui Thi Thu Uyen | 20225537 | Machine Learning Development, Evaluation |
+| 4 | Dang Trong Van | 20226072 | Exploratory Data Analysis |
+| 5 | Phan Hoang Tu | 20226068 | Data Warehouse, Website Development |
 
 ## 3. Process
 
