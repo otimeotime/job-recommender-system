@@ -14,6 +14,13 @@ matplotlib==3.11.2
 scikit-learn==1.9.1
 scipy==1.18.1
 
-# Web app: CV upload and PDF text extraction
+# Data warehouse (warehouse/dw.py): SQLite, which comes with Python, or PostgreSQL through psycopg
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+
+# Web app and CV parser (recommender/cv_parser.py): PDF text, layout, and OCR for scanned CVs
 streamlit==1.67.0
 pdfplumber==0.11.11
+pypdfium2==5.15.2
+rapidocr==3.10.1
+onnxruntime==1.32.0

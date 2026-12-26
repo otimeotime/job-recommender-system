@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
-"""Stage 04 (J3): remove rows that are not real, usable job postings.
-
-Reads  data/preprocessed/jobs/03_clean/jobs.csv
-Writes data/preprocessed/jobs/04_filtered/jobs.csv      kept rows, plus a `language` column
-       data/preprocessed/jobs/04_filtered/removed.csv   every removed row with its reason
-       data/preprocessed/jobs/04_filtered/filter_log.json
-
-Each row gets the first reason that applies, checked in this order:
-  1. demo_board     the whole company board is a demo, sandbox or test account (list below,
-                    each one checked by reading its postings)
-  2. test_posting   the title or description says it is a test, template or placeholder
-  3. not_a_job      talent pools, general/open applications, "future opportunities" and
-                    similar posts that collect CVs without a specific open job
-  4. unlisted       Ashby marks the job as not publicly listed
-  5. too_short      description shorter than MIN_CHARS characters after cleaning (includes empty)
-  6. not_english    description is mostly in another language (pipeline/text.py, guess_language)
-
-    python -m pipeline.filter_jobs
+"""Step 04 (J3): remove rows that are not real jobs, are too short or are not in English. Run it
+with `python -m pipeline.filter_jobs`. Removed rows are saved in removed.csv with the reason.
 """
 import re
 from collections import Counter, defaultdict
@@ -25,13 +9,12 @@ from itertools import chain
 from pipeline.stage import JOBS, Timer, progress, read_rows, row_writer, write_log
 from pipeline.text import guess_language
 
-IN = JOBS / "03_clean/jobs.csv"
-OUT_DIR = JOBS / "04_filtered"
-MIN_CHARS = 200
-KEEP_LANGUAGES = {"en", "unknown"}  # "unknown" = too few common words to tell; such texts are short
+IN = JOBS / "03_clean/jobs.csv"  # clean job table, the input
+OUT_DIR = JOBS / "04_filtered"  # output folder
+MIN_CHARS = 200  # shortest description that is kept
+KEEP_LANGUAGES = {"en", "unknown"}  # languages kept; "unknown" = text too short to tell
 
-# source:company_key -> what we saw when reading the board's postings (2026-12-02).
-DEMO_BOARDS = {
+DEMO_BOARDS = {  # test boards to remove -> what their postings show
     "lever:levertest": "Lever's own test board ('# Test Job 123')",
     "lever:leverdemo": "Lever demo board ('This is a test')",
     "lever:leverdemo-8": "Lever demo board ('[TEMPLATE]', 'This is a test')",
@@ -53,17 +36,17 @@ DEMO_BOARDS = {
     "ashby:krakensandbox": "Sandbox ('Basic Job Template', 'Admin Assistant Testing')",
 }
 
-TEST_TITLE_RE = re.compile(
+TEST_TITLE_RE = re.compile(  # finds titles of test postings
     r"\b(test|testing|dummy|fake|sample|demo)\s+(job|posting|position|role|req|requisition|opening|listing|post)\b"
     r"|^\W*(test|testing|teste|testes|dummy|draft)\W*\d*\W*$"
     r"|\[\s*(test|testes|template|draft|do not use)\s*\]|\(\s*(template|draft|do not use)\s*\)"
     r"|\bdo not (apply|use|delete)\b|\bplease ignore\b|\b(posting|job) template\b|^\W*template\b",
     re.I)
-TEST_TEXT_RE = re.compile(
+TEST_TEXT_RE = re.compile(  # finds descriptions of test postings
     r"^\W*TEST BOARD\b|lorem ipsum|\baliquam\b|\basdf|^\W*(this is a test|test test)\b|^\W*test( job)?\W*$",
     re.I)
 
-NOT_A_JOB_RE = re.compile(
+NOT_A_JOB_RE = re.compile(  # finds titles that only collect CVs, not a real job
     r"talent (network|community|pool|pipeline|pools)(?!\s*(lead|manager|coordinator|specialist|partner|acquisition|&|and\b))"
     r"|general (application|applications|interest)|open (application|applications|resume submission)"
     r"|spontan|initiativbewerbung|candidature libre|speculative appl|speculatively"
@@ -73,11 +56,15 @@ NOT_A_JOB_RE = re.compile(
     r"|candidate registration|^\W*surprise us\b|^\W*(undefined|unsolicited|exploratory)\W",
     re.I)
 
-REMOVED_COLUMNS = ["job_id", "source", "company_key", "title", "reason", "detail", "description_start"]
+REMOVED_COLUMNS = [  # columns of removed.csv
+    "job_id", "source", "company_key", "title", "reason", "detail", "description_start"]
 
 
 def reason_for(row):
-    """Return (reason, detail) for a row that should be removed, or (None, language)."""
+    """Usage: Decide if a job should be removed.
+    Input: row (job as a dict).
+    Output: (reason, detail) to remove it, or (None, language) to keep it.
+    """
     title, text = row["title"], row["description"]
     board = f"{row['source']}:{row['company_key']}"
     if board in DEMO_BOARDS:
@@ -99,6 +86,10 @@ def reason_for(row):
 
 
 def main():
+    """Usage: Filter all jobs and write the log.
+    Input: none.
+    Output: the log as a dict.
+    """
     timer = Timer()
     counts = defaultdict(Counter)
     languages = defaultdict(Counter)

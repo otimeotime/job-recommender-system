@@ -1,19 +1,7 @@
 #!/usr/bin/env python3
-"""Collect job postings from Greenhouse's public Job Board API.
-
-API docs: https://developers.greenhouse.io/job-board.html
-No authentication is needed. Each company has a "board token", which is the
-last part of its careers URL, e.g. boards.greenhouse.io/<token>.
-
-Examples:
-    python -m collectors.greenhouse --boards stripe airbnb discord
-    python -m collectors.greenhouse --boards-file collectors/boards/greenhouse.txt --out data/raw/jobs/greenhouse/jobs.jsonl
-    python -m collectors.greenhouse --boards stripe --format csv --out data/raw/jobs/greenhouse/jobs.csv
-
-Streaming + resume: each company's jobs are appended to the output file as soon
-as that company is fetched. Progress is recorded in "<out>.progress". If the run
-is interrupted, rerun the same command and finished companies are skipped. Use
---fresh to discard previous output and start over.
+"""Collect job postings from the public Greenhouse API. Run it with
+`python -m collectors.greenhouse --boards-file collectors/boards/greenhouse.txt`. A stopped run
+continues when the same command is run again; --fresh starts over.
 """
 import argparse
 import csv
@@ -28,10 +16,10 @@ from pathlib import Path
 
 import requests
 
-API_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs"
-DEFAULT_BOARDS = ["stripe", "airbnb", "discord", "databricks", "figma", "robinhood"]
+API_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs"  # address of one company's job board
+DEFAULT_BOARDS = ["stripe", "airbnb", "discord", "databricks", "figma", "robinhood"]  # boards used when none are given
 
-FIELDS = [
+FIELDS = [  # columns of the CSV output
     "id", "board", "company", "title", "location", "department", "office",
     "url", "updated_at", "first_published", "requisition_id", "description",
     "scraped_at",
@@ -39,7 +27,10 @@ FIELDS = [
 
 
 def html_to_text(raw: str) -> str:
-    """Greenhouse returns HTML that is itself HTML-escaped. Convert to plain text."""
+    """Usage: Turn a job description from HTML into plain text.
+    Input: raw (escaped HTML).
+    Output: plain text.
+    """
     if not raw:
         return ""
     text = html.unescape(raw)  # undo the outer escaping
@@ -53,7 +44,10 @@ def html_to_text(raw: str) -> str:
 
 
 def fetch_board(session, token, retries=3, timeout=30):
-    """Return the list of raw job dicts for a board, or None if the board doesn't exist."""
+    """Usage: Download all jobs of one company.
+    Input: session (web session), token (board name), retries, timeout (seconds).
+    Output: a list of jobs, or None if the board does not exist.
+    """
     url = API_URL.format(token=token)
     for attempt in range(1, retries + 1):
         try:
@@ -75,6 +69,10 @@ def fetch_board(session, token, retries=3, timeout=30):
 
 
 def normalize(job, token, scraped_at):
+    """Usage: Keep only the needed fields of a job.
+    Input: job (raw job), token (board name), scraped_at (collection time).
+    Output: a dict with the keys in FIELDS.
+    """
     depts = [d.get("name") for d in job.get("departments") or [] if d.get("name")]
     offices = [o.get("name") for o in job.get("offices") or [] if o.get("name")]
     return {
@@ -95,7 +93,10 @@ def normalize(job, token, scraped_at):
 
 
 def serialize(rows, fmt, write_header):
-    """Encode one company's rows as bytes, ready to append to the output file."""
+    """Usage: Turn rows into bytes for the output file.
+    Input: rows (list of dicts), fmt ("jsonl" or "csv"), write_header (True = add the CSV header).
+    Output: bytes.
+    """
     if fmt == "jsonl":
         return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode("utf-8")
     buf = io.StringIO(newline="")
@@ -107,7 +108,10 @@ def serialize(rows, fmt, write_header):
 
 
 def load_progress(progress_path):
-    """Return ({board: n_jobs or "NA"}, end_offset_of_last_complete_board)."""
+    """Usage: Read the progress file.
+    Input: progress_path (the file).
+    Output: (finished boards as a dict, end position of the last finished board).
+    """
     done, offset = {}, 0
     if progress_path.exists():
         for line in progress_path.read_text(encoding="utf-8").splitlines():
@@ -119,6 +123,7 @@ def load_progress(progress_path):
 
 
 def main():
+    """Usage: Read the command line and collect all boards. Input: none. Output: none."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--boards", nargs="+", help="Greenhouse board tokens (default: a small sample list)")
     p.add_argument("--boards-file", help="Text file with one board token per line (# for comments)")

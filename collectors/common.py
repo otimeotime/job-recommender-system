@@ -1,14 +1,5 @@
-"""Shared collection logic: HTTP retries, resumable raw output, and run logs.
-
-Each source writes to data/raw/<group>/<name>/ (group is "jobs" or "cv"; the name is the
-source without a leading "<group>_", so cv_enhancv is data/raw/cv/enhancv/):
-    jobs.jsonl           one raw job per line, plus _source/_key/_scraped_at fields
-    jobs.jsonl.progress  finished work: key, job count (or NA), end byte offset
-    run_log.jsonl        one summary line per run
-
-Raw API fields are kept untouched so cleaning can be rerun without collecting
-again. A key's jobs are written before it is marked finished, so an interrupted
-run can drop any partial data and resume cleanly.
+"""Shared code for the collectors: download with retries, save raw rows, and log each run. Finished
+boards are recorded in a progress file, so a stopped run can continue later.
 """
 import json
 import sys
@@ -19,20 +10,28 @@ from pathlib import Path
 
 import requests
 
-USER_AGENT = "job-recommender-research/0.1"
-RAW_DIR = Path("data/raw")
-MAX_RETRY_WAIT = 300
+USER_AGENT = "job-recommender-research/0.1"  # name sent to websites with each request
+RAW_DIR = Path("data/raw")  # folder for all raw data
+MAX_RETRY_WAIT = 300  # longest wait before a retry, in seconds
 
 
 class FetchError(RuntimeError):
-    """A request kept failing after all retries."""
+    """Error raised when a request fails after all retries."""
 
 
 def utc_now():
+    """Usage: Get the current time.
+    Input: none.
+    Output: UTC time as ISO text.
+    """
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def make_session():
+    """Usage: Create the web session used for all requests.
+    Input: none.
+    Output: a requests session.
+    """
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT
     # Brotli decoding can fail on large responses (seen with Ashby), so only ask for gzip.
@@ -41,7 +40,10 @@ def make_session():
 
 
 def retry_wait(resp, attempt):
-    """Seconds to wait, from Retry-After (seconds or HTTP date) or exponential backoff."""
+    """Usage: Decide how long to wait before a retry.
+    Input: resp (the failed response), attempt (attempt number).
+    Output: seconds to wait.
+    """
     default = 2 ** attempt
     value = resp.headers.get("Retry-After")
     if not value:
@@ -57,20 +59,26 @@ def retry_wait(resp, attempt):
 
 
 def fetch_json(session, url, params=None, retries=4, timeout=60, sleep=time.sleep):
-    """Return parsed JSON, or None on a 404. Invalid JSON is retried, since
-    responses can arrive cut off with a 200 status."""
+    """Usage: Download JSON.
+    Input: session, url, params (query values), retries, timeout (seconds), sleep (wait function).
+    Output: the parsed JSON, or None on a 404.
+    """
     return _fetch(session, url, params, retries, timeout, sleep, lambda resp: resp.json())
 
 
 def fetch_text(session, url, retries=4, timeout=60, sleep=time.sleep):
-    """Return the response body as text, or None on a 404."""
+    """Usage: Download a page as text.
+    Input: session, url, retries, timeout (seconds), sleep (wait function).
+    Output: the text, or None on a 404.
+    """
     return _fetch(session, url, None, retries, timeout, sleep, lambda resp: resp.text)
 
 
 def _fetch(session, url, params, retries, timeout, sleep, decode):
-    """Retry network errors, 429s, 5xx responses, and undecodable bodies.
-
-    Errors never include the URL or params, since those can contain API keys.
+    """Usage: Download a URL and retry on temporary errors. Error messages leave out the URL, since
+    it can hold an API key.
+    Input: same as fetch_json, plus decode (function that reads the response).
+    Output: the decoded response, or None on a 404; raises FetchError if it fails.
     """
     last_error = "no attempts made"
     for attempt in range(1, retries + 1):
@@ -97,7 +105,10 @@ def _fetch(session, url, params, retries, timeout, sleep, decode):
 
 
 def read_tokens(path):
-    """Read tokens from a text file, skipping comments and duplicates."""
+    """Usage: Read board names from a text file, without comments and repeats.
+    Input: path (the text file).
+    Output: a list of names.
+    """
     tokens = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.split("#")[0].strip()
@@ -107,27 +118,36 @@ def read_tokens(path):
 
 
 class RawStore:
-    """Append-only JSONL output that can resume after an interruption."""
+    """Saves raw rows to a file and remembers which boards are finished."""
 
     def __init__(self, source, raw_dir=RAW_DIR, fresh=False, filename="jobs.jsonl", group=None):
-        self.source = source
+        """Usage: Open the output files and remove half-written data.
+        Input: source (name), raw_dir (base folder), fresh (True = start over), filename (output
+        file), group ("jobs" or "cv" subfolder).
+        Output: none.
+        """
+        self.source = source  # source name, added to every row
         name = source.removeprefix(f"{group}_") if group else source
-        self.dir = Path(raw_dir) / group / name if group else Path(raw_dir) / source
+        self.dir = Path(raw_dir) / group / name if group else Path(raw_dir) / source  # output folder of this source
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.path = self.dir / filename
-        self.progress_path = self.dir / f"{filename}.progress"
-        self.log_path = self.dir / "run_log.jsonl"
+        self.path = self.dir / filename  # file with the raw rows
+        self.progress_path = self.dir / f"{filename}.progress"  # file listing the finished boards
+        self.log_path = self.dir / "run_log.jsonl"  # file with one line per run
         if fresh:
             self.path.write_bytes(b"")
             self.progress_path.write_text("", encoding="utf-8")
-        self.done, offset = self._load_progress()
+        self.done, offset = self._load_progress()  # finished board -> job count, used to skip it
         self.path.touch()
         with open(self.path, "r+b") as f:
             f.truncate(offset)  # drop anything written after the last finished key
-        self._data = open(self.path, "ab")
-        self._progress = open(self.progress_path, "a", encoding="utf-8")
+        self._data = open(self.path, "ab")  # open raw file, for adding rows
+        self._progress = open(self.progress_path, "a", encoding="utf-8")  # open progress file, for adding boards
 
     def _load_progress(self):
+        """Usage: Read the progress file.
+        Input: none.
+        Output: (finished boards as a dict, end position of the last finished board).
+        """
         done, offset = {}, 0
         if self.progress_path.exists():
             for line in self.progress_path.read_text(encoding="utf-8").splitlines():
@@ -138,10 +158,17 @@ class RawStore:
         return done, offset
 
     def total_jobs(self):
+        """Usage: Count all saved jobs.
+        Input: none.
+        Output: the number of jobs.
+        """
         return sum(int(n) for n in self.done.values() if n.isdigit())
 
     def write(self, key, jobs):
-        """Save a key's jobs, then mark it finished. jobs=None records a missing key."""
+        """Usage: Save the jobs of one board, then mark it as finished.
+        Input: key (board name), jobs (list of dicts, None = board not found).
+        Output: none.
+        """
         scraped_at = utc_now()
         lines = [
             json.dumps({"_source": self.source, "_key": key, "_scraped_at": scraped_at, **job},
@@ -156,19 +183,26 @@ class RawStore:
         self.done[key] = str(count)
 
     def log_run(self, **summary):
+        """Usage: Add one line to the run log.
+        Input: summary (values to log).
+        Output: none.
+        """
         with open(self.log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(summary) + "\n")
 
     def close(self):
+        """Usage: Close the open files. Input: none. Output: none."""
         self._data.close()
         self._progress.close()
 
 
 def run_boards(source, tokens, fetch_board, delay=1.0, raw_dir=RAW_DIR, fresh=False,
                sleep=time.sleep, filename="jobs.jsonl", group=None):
-    """Collect each board once. fetch_board(token) returns a job list, or None if missing.
-
-    Failed boards are not marked finished, so the next run retries them.
+    """Usage: Collect every board once and skip finished ones. A failed board is tried again in the
+    next run.
+    Input: source (name), tokens (board names), fetch_board (function that returns a list of jobs or
+    None), delay (seconds between boards), sleep (wait function), and the RawStore options.
+    Output: a dict with found, missing, failed and new_jobs.
     """
     store = RawStore(source, raw_dir=raw_dir, fresh=fresh, filename=filename, group=group)
     started = utc_now()

@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
-"""Stage 03 (J2): clean the text of every job. No rows are removed.
-
-Reads  data/preprocessed/jobs/02_unified/jobs.csv
-Writes data/preprocessed/jobs/03_clean/jobs.csv and clean_log.json
-
-What changes (pipeline/text.py, clean_text and clean_line):
-- leftover HTML tags (real tag names only) and HTML entities are removed or decoded;
-- a few known broken characters are repaired ("Â®" -> "®", "â€™" -> "’");
-- Unicode is normalised (NFKC), invisible characters and non-breaking spaces are removed;
-- URLs and LinkedIn tracking tags (#LI-Remote, #LI-DNI) are removed from descriptions;
-- spaces are collapsed, each line is trimmed, and at most one blank line is kept.
-Case, punctuation and line breaks are kept, so C++, C#, .NET and paragraphs survive.
-
-    python -m pipeline.clean_jobs
+"""Step 03 (J2): clean the text of every job. Run it with `python -m pipeline.clean_jobs`. No rows
+are removed.
 """
 from collections import Counter
 from itertools import chain
@@ -21,11 +9,11 @@ from pipeline.stage import JOBS, Timer, progress, read_rows, row_writer, write_l
 from pipeline.text import (ENTITY_RE, HTML_TAG_RE, INVISIBLE_RE, LINKEDIN_TAG_RE, MOJIBAKE,
                            STRAY_A_RE, URL_RE, clean_line, clean_text)
 
-IN = JOBS / "02_unified/jobs.csv"
-OUT_DIR = JOBS / "03_clean"
-LINE_FIELDS = ("title", "department_raw", "team_raw", "location_raw", "company_name")
+IN = JOBS / "02_unified/jobs.csv"  # unified job table, the input
+OUT_DIR = JOBS / "03_clean"  # output folder
+LINE_FIELDS = ("title", "department_raw", "team_raw", "location_raw", "company_name")  # fields cleaned as one line
 
-CHECKS = {
+CHECKS = {  # problem -> test that finds it, used to count fixes
     "html_tags": HTML_TAG_RE.search,
     "html_entities": ENTITY_RE.search,
     "broken_characters": lambda t: STRAY_A_RE.search(t) or "�" in t or any(m in t for m in MOJIBAKE),
@@ -37,6 +25,10 @@ CHECKS = {
 
 
 def main():
+    """Usage: Clean all jobs and write the log.
+    Input: none.
+    Output: the log as a dict.
+    """
     timer = Timer()
     stats = {}
     rows = read_rows(IN)
@@ -56,6 +48,10 @@ def main():
 
 
 def clean_row(row, stats):
+    """Usage: Clean one job in place and count what changed.
+    Input: row (job as a dict), stats (counts per source, updated here).
+    Output: none.
+    """
     s = stats.setdefault(row["source"], {"rows": 0, "description_changed": 0, "chars_before": 0,
                                          "chars_after": 0, "fixes": Counter(), "field_changed": Counter()})
     s["rows"] += 1

@@ -1,12 +1,9 @@
-"""Small hand-written lookup tables for turning free-text locations into a country code.
-
-Covers country names and common spellings, US states, Canadian provinces, Australian states
-and the cities that appear most often in the collected locations. Anything not found stays
-unknown rather than being guessed.
+"""Lists of countries, states and cities, used to find the country of a job from its location text.
+A place that is not in the lists stays unknown.
 """
 import re
 
-COUNTRIES = {
+COUNTRIES = {  # country code -> names
     "US": "united states|united states of america|usa|us|u.s.|u.s.a.|america",
     "GB": "united kingdom|uk|u.k.|great britain|britain|england|scotland|wales|northern ireland|gb",
     "CA": "canada", "IN": "india", "DE": "germany|deutschland", "FR": "france", "ES": "spain|españa",
@@ -36,7 +33,7 @@ COUNTRIES = {
     "PR": "puerto rico", "JM": "jamaica", "TT": "trinidad and tobago", "BB": "barbados",
 }
 
-US_STATES = {
+US_STATES = {  # US state code -> names
     "AL": "alabama", "AK": "alaska", "AZ": "arizona", "AR": "arkansas", "CA": "california",
     "CO": "colorado", "CT": "connecticut", "DE": "delaware", "FL": "florida", "GA": "georgia",
     "HI": "hawaii", "ID": "idaho", "IL": "illinois", "IN": "indiana", "IA": "iowa", "KS": "kansas",
@@ -49,15 +46,16 @@ US_STATES = {
     "VA": "virginia", "WA": "washington", "WV": "west virginia", "WI": "wisconsin", "WY": "wyoming",
     "DC": "district of columbia|washington dc|washington d.c.|d.c.",
 }
-CA_PROVINCES = {
+CA_PROVINCES = {  # Canadian province code -> names
     "ON": "ontario", "QC": "quebec|québec", "BC": "british columbia", "AB": "alberta",
     "MB": "manitoba", "SK": "saskatchewan", "NS": "nova scotia", "NB": "new brunswick",
     "NL": "newfoundland and labrador|newfoundland", "PE": "prince edward island",
 }
-AU_STATES = {"NSW": "new south wales", "VIC": "victoria", "QLD": "queensland", "WA": "western australia",
-             "SA": "south australia", "TAS": "tasmania", "ACT": "australian capital territory"}
+AU_STATES = {  # Australian state code -> names
+    "NSW": "new south wales", "VIC": "victoria", "QLD": "queensland", "WA": "western australia",
+    "SA": "south australia", "TAS": "tasmania", "ACT": "australian capital territory"}
 
-CITIES = {
+CITIES = {  # country code -> common cities
     "US": "new york|new york city|nyc|san francisco|sf|los angeles|la|chicago|boston|seattle|austin|"
           "dallas|houston|atlanta|miami|denver|washington|philadelphia|phoenix|san diego|san jose|"
           "palo alto|mountain view|menlo park|sunnyvale|redwood city|santa clara|oakland|berkeley|"
@@ -93,6 +91,10 @@ CITIES = {
 
 
 def _table(mapping):
+    """Usage: Turn code -> names into name -> code.
+    Input: mapping (names separated by a vertical bar).
+    Output: a dict.
+    """
     table = {}
     for code, names in mapping.items():
         for name in names.split("|"):
@@ -100,19 +102,24 @@ def _table(mapping):
     return table
 
 
-COUNTRY_BY_NAME = _table(COUNTRIES)
-STATE_BY_NAME = _table(US_STATES)
-PROVINCE_BY_NAME = _table(CA_PROVINCES)
-AU_STATE_BY_NAME = _table(AU_STATES)
-CITY_COUNTRY = _table(CITIES)
-REMOTE_RE = re.compile(r"\bremote\b|\banywhere\b|\bwork from home\b|\bwfh\b|\bdistributed\b|\btelecommute", re.I)
-HYBRID_RE = re.compile(r"\bhybrid\b", re.I)
-OFFICE_WORDS_RE = re.compile(r"\b(office|offices|hq|headquarters|metro area|metropolitan area|area|campus)\b", re.I)
-PARTS_RE = re.compile(r"\s*[,;/|()\-–—•]\s*|\s+or\s+")
+COUNTRY_BY_NAME = _table(COUNTRIES)  # country name -> code
+STATE_BY_NAME = _table(US_STATES)  # US state name -> code
+PROVINCE_BY_NAME = _table(CA_PROVINCES)  # Canadian province name -> code
+AU_STATE_BY_NAME = _table(AU_STATES)  # Australian state name -> code
+CITY_COUNTRY = _table(CITIES)  # city -> country code
+REMOTE_RE = re.compile(  # finds words that mean remote work
+    r"\bremote\b|\banywhere\b|\bwork from home\b|\bwfh\b|\bdistributed\b|\btelecommute", re.I)
+HYBRID_RE = re.compile(r"\bhybrid\b", re.I)  # finds the word "hybrid"
+OFFICE_WORDS_RE = re.compile(  # finds words such as "office", removed before the search
+    r"\b(office|offices|hq|headquarters|metro area|metropolitan area|area|campus)\b", re.I)
+PARTS_RE = re.compile(r"\s*[,;/|()\-–—•]\s*|\s+or\s+")  # splits a location into parts
 
 
 def country_from_text(text):
-    """Return (ISO2 country, region) found in a free-text location, or ("", "")."""
+    """Usage: Find the country in a location text.
+    Input: text (such as "Austin, TX").
+    Output: (country code, region code); "" if not found.
+    """
     if not text:
         return "", ""
     text = OFFICE_WORDS_RE.sub(" ", text).strip()

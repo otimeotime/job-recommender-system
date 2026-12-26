@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-"""Describe the raw data without changing it, for the data report in docs/data_report.md.
-
-Reads every source under data/raw/ once and writes the measured numbers as JSON.
-Nothing under data/ is modified. Language and boilerplate checks are rough proxies,
-used only to size the cleaning work.
-
-    python -m scripts.profile_raw > docs/raw_data_profile.json
+"""Measure the raw data (rows, duplicates, missing values, lengths) without changing it. Run it with
+`python -m collectors.profile_raw > docs/raw_data_profile.json`.
 """
 import csv
 import hashlib
@@ -18,27 +13,40 @@ from pathlib import Path
 
 from collectors.cvs import EMAIL_RE, HIP_BODY_RE, NEXT_DATA_RE, PHONE_RE, URL_RE, html_to_text
 
-RAW = Path("data/raw")
+RAW = Path("data/raw")  # folder with the raw data
 csv.field_size_limit(10**9)
 
-ENGLISH_WORDS = set("the and of to a in for with is you we our will be as on are that this your".split())
-NOISE_TITLE_RE = re.compile(
+ENGLISH_WORDS = set(  # common English words, used to guess the language
+    "the and of to a in for with is you we our will be as on are that this your".split())
+NOISE_TITLE_RE = re.compile(  # finds titles that are not real jobs
     r"talent (network|community|pool)|general application|join our|future opportunit|"
     r"do not apply|\btest\b|expression of interest|speculative", re.I)
-TAG_RE = re.compile(r"</?[a-z][^>]*>", re.I)
-ENTITY_RE = re.compile(r"&(?:amp|nbsp|lt|gt|quot|#\d+);")
-YEAR_RE = re.compile(r"\b(19[89]\d|20[0-3]\d)\b")
+TAG_RE = re.compile(r"</?[a-z][^>]*>", re.I)  # finds HTML tags
+ENTITY_RE = re.compile(r"&(?:amp|nbsp|lt|gt|quot|#\d+);")  # finds HTML codes such as &amp;
+YEAR_RE = re.compile(r"\b(19[89]\d|20[0-3]\d)\b")  # finds years from 1980 to 2039
 
 
 def norm(text):
+    """Usage: Make text lower case with single spaces.
+    Input: text.
+    Output: the changed text.
+    """
     return re.sub(r"\s+", " ", (text or "").lower()).strip()
 
 
 def key(name):
+    """Usage: Keep only letters and digits, to compare company names.
+    Input: name.
+    Output: the short name.
+    """
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
 def quantiles(values):
+    """Usage: Get the 10%, 50%, 90% and largest value.
+    Input: values (list of numbers).
+    Output: a dict, empty if there are no values.
+    """
     if not values:
         return {}
     values = sorted(values)
@@ -47,34 +55,50 @@ def quantiles(values):
 
 
 def english_fraction(text):
+    """Usage: Measure how English a text looks.
+    Input: text.
+    Output: share of common English words, from 0 to 1.
+    """
     words = re.findall(r"[a-zA-Z']+|\S", (text or "").lower())[:300]
     return sum(w in ENGLISH_WORDS for w in words) / len(words) if words else 0.0
 
 
 def iso_year_month(value):
+    """Usage: Get the year and month of a date.
+    Input: value (ISO date).
+    Output: "YYYY-MM", or None.
+    """
     return str(value)[:7] if value else None
 
 
 class JobStats:
-    """Collect the same measurements from every job source."""
+    """Collects the same measurements for each job source."""
 
     def __init__(self, name):
-        self.name = name
-        self.rows = 0
-        self.ids = set()
-        self.companies = Counter()
-        self.missing = Counter()
-        self.lengths = []
-        self.hashes = set()
-        self.dup_rows = 0
-        self.html_rows = 0
-        self.non_english = 0
-        self.noise_titles = 0
-        self.dates = Counter()
-        self.extra = {}
-        self.sample = None
+        """Usage: Start with empty counts.
+        Input: name (source name).
+        Output: none.
+        """
+        self.name = name  # source name
+        self.rows = 0  # number of rows
+        self.ids = set()  # distinct job ids, to count them
+        self.companies = Counter()  # jobs per company
+        self.missing = Counter()  # empty values per field
+        self.lengths = []  # description lengths, for the quantiles
+        self.hashes = set()  # distinct descriptions, to find repeats
+        self.dup_rows = 0  # rows with a repeated description
+        self.html_rows = 0  # rows that still hold HTML
+        self.non_english = 0  # rows that do not look English
+        self.noise_titles = 0  # rows with a title that is not a real job
+        self.dates = Counter()  # jobs per posting year
+        self.extra = {}  # value counts of the other fields
+        self.sample = None  # one example job for the report
 
     def add(self, row_id, company, title, description, date=None, **fields):
+        """Usage: Add one job to the counts.
+        Input: row_id, company, title, description, date, fields (other values to count).
+        Output: none.
+        """
         self.rows += 1
         self.ids.add(row_id)
         self.companies[company or ""] += 1
@@ -105,6 +129,10 @@ class JobStats:
             self.sample = {"title": title, "company": company, "description_start": description[:350]}
 
     def report(self, keep=("workplace", "employment", "country", "remote")):
+        """Usage: Summarize the counts.
+        Input: keep (fields whose value counts are shown).
+        Output: a dict of measurements.
+        """
         top = self.companies.most_common()
         rows = self.rows
         short = sum(1 for n in self.lengths if n < 200)
@@ -132,6 +160,10 @@ class JobStats:
 
 
 def profile_greenhouse():
+    """Usage: Measure the Greenhouse jobs.
+    Input: none.
+    Output: (JobStats, report dict).
+    """
     s = JobStats("greenhouse")
     with open(RAW / "jobs/greenhouse/jobs.csv", encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -142,6 +174,10 @@ def profile_greenhouse():
 
 
 def profile_lever():
+    """Usage: Measure the Lever jobs.
+    Input: none.
+    Output: (JobStats, report dict).
+    """
     s = JobStats("lever")
     salary = 0
     with open(RAW / "jobs/lever/jobs.jsonl", encoding="utf-8") as f:
@@ -161,6 +197,10 @@ def profile_lever():
 
 
 def profile_ashby():
+    """Usage: Measure the Ashby jobs.
+    Input: none.
+    Output: (JobStats, report dict).
+    """
     s = JobStats("ashby")
     salary = unlisted = 0
     with open(RAW / "jobs/ashby/jobs.jsonl", encoding="utf-8") as f:
@@ -179,6 +219,10 @@ def profile_ashby():
 
 
 def cv_flags(text):
+    """Usage: Check what a CV contains.
+    Input: text (of the CV).
+    Output: a dict with sections found, latest year and contact counts.
+    """
     low = text.lower()
     years = [int(y) for y in YEAR_RE.findall(text)]
     return {
@@ -190,6 +234,10 @@ def cv_flags(text):
 
 
 def profile_cvs(site):
+    """Usage: Measure the CVs of one site.
+    Input: site (its name).
+    Output: a dict of measurements.
+    """
     path = RAW / f"cv/{site}/cvs.jsonl"
     rows, urls, texts = 0, set(), Counter()
     words, html_kb, flags, labels, years = [], [], Counter(), Counter(), Counter()
@@ -242,12 +290,17 @@ def profile_cvs(site):
 
 
 def overlaps(stats):
+    """Usage: Count descriptions shared between sources.
+    Input: stats (list of JobStats).
+    Output: a dict of source pair -> count.
+    """
     sets = {s.name: s.hashes for s in stats}
     names = list(sets)
     return {f"{a}&{b}": len(sets[a] & sets[b]) for i, a in enumerate(names) for b in names[i + 1:]}
 
 
 def main():
+    """Usage: Measure all sources and print the result as JSON. Input: none. Output: none."""
     profilers = {"greenhouse": profile_greenhouse, "lever": profile_lever,
                  "ashby": profile_ashby}
     result, stats = {"jobs": {}, "cv": {}}, []

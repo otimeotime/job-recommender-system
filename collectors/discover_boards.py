@@ -1,19 +1,7 @@
 #!/usr/bin/env python3
-"""Discover company board tokens from the Wayback Machine.
-
-Greenhouse, Lever, and Ashby offer no "list all companies" endpoint. But each
-company's careers page lives at <host>/<token>, and the Internet Archive's CDX
-index records URLs it has seen. We list those URLs and extract the first path
-segment.
-
-Candidates are NOT guaranteed to be live boards (the index contains junk and
-closed companies). The collectors skip 404 boards automatically.
-
-Examples:
-    python -m collectors.discover_boards                        # Greenhouse, board root pages only
-    python -m collectors.discover_boards --deep                 # also mine job-page URLs (slower, more tokens)
-    python -m collectors.discover_boards --source lever --deep  # writes collectors/boards/lever.txt
-    python -m collectors.discover_boards --source ashby --deep  # writes collectors/boards/ashby.txt
+"""Find company board names in the Wayback Machine, because the job sites have no list of companies.
+Run it with `python -m collectors.discover_boards --source lever --deep`; it writes
+collectors/boards/<source>.txt. Some names found are no longer in use, and the collectors skip them.
 """
 import argparse
 import re
@@ -23,11 +11,11 @@ from urllib.parse import unquote, urlsplit
 
 import requests
 
-CDX_URL = "https://web.archive.org/cdx/search/cdx"
-COMMON_RESERVED = {"embed", "jobs", "api", "assets", "static", "favicon", "robots", "sitemap",
-                   "login", "signup", "about"}
-# keep_case: Lever site names are case-sensitive, so lowercasing would lose companies.
-SOURCES = {
+CDX_URL = "https://web.archive.org/cdx/search/cdx"  # Wayback Machine search address
+COMMON_RESERVED = {  # URL parts that are never a company name
+    "embed", "jobs", "api", "assets", "static", "favicon", "robots", "sitemap",
+    "login", "signup", "about"}
+SOURCES = {  # settings per job site (keep_case: names are case-sensitive)
     "greenhouse": {
         "hosts": ["boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io"],
         "token_re": re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$"),
@@ -47,13 +35,16 @@ SOURCES = {
         "keep_case": False,
     },
 }
-# 32-character hex strings are job or asset IDs that appear where a company name would.
-HEX_ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
-# Build artifacts and site files that are not companies, e.g. root.<uuid> and ads.txt.
-JUNK_RE = re.compile(r"^root\.|\.(txt|xml|json|html?|js|css|map|png|jpe?g|svg|ico)$", re.IGNORECASE)
+HEX_ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")  # finds job or file ids, which are not company names
+JUNK_RE = re.compile(  # finds site files such as ads.txt, which are not company names
+    r"^root\.|\.(txt|xml|json|html?|js|css|map|png|jpe?g|svg|ico)$", re.IGNORECASE)
 
 
 def extract_token(url, source="greenhouse"):
+    """Usage: Get the company name from a job board URL.
+    Input: url, source (job site).
+    Output: the name, or None if the URL has no valid name.
+    """
     cfg = SOURCES[source]
     path = urlsplit(url).path
     seg = unquote(path.lstrip("/").split("/", 1)[0]).strip()
@@ -66,7 +57,11 @@ def extract_token(url, source="greenhouse"):
 
 
 def cdx_pages(session, host, deep, page_size=20000, retries=4):
-    """Yield URL lists, following the CDX resume key until exhausted."""
+    """Usage: Search the Wayback Machine for URLs of one site, page by page.
+    Input: session (web session), host (site), deep (True = include job pages), page_size (URLs per
+    page), retries.
+    Output: yields lists of URLs.
+    """
     params = {
         "url": f"{host}/*", "fl": "original", "collapse": "urlkey",
         "limit": page_size, "showResumeKey": "true",
@@ -108,6 +103,7 @@ def cdx_pages(session, host, deep, page_size=20000, retries=4):
 
 
 def main():
+    """Usage: Read the command line, collect the names and save them. Input: none. Output: none."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--source", choices=sorted(SOURCES), default="greenhouse", help="Job board platform")
     p.add_argument("--out", help="Output file, one token per line (default: collectors/boards/<source>.txt)")
