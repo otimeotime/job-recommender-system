@@ -11,7 +11,7 @@ streamlit run app.py         # then choose "Statistics" in the sidebar
 
 ```
 collection → preprocessing (J1–J7) → jobs.parquet ─┬→ warehouse/dw.py → warehouse.db → Statistics page
-                                                   └→ recommender/tfidf.py → index → job recommendations
+                                                   └→ recommender/tfidf/ → index → job recommendations
 ```
 
 `jobs.parquet` is one wide table: every row repeats its company, family and country as text, next to a long description. That suits the model, which reads the descriptions. The warehouse suits analysis: it keeps only what is counted, and stores each repeated value once. Both are built from the same file and share `job_id`.

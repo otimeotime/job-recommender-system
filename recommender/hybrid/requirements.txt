@@ -1,0 +1,4 @@
+# Extra packages for the hybrid model (recommender/hybrid/). The website does not need them.
+#   pip install -r requirements.txt -r recommender/hybrid/requirements.txt
+sentence-transformers>=5.4      # finetune.py uses a module path that is new in 5.4
+torch

@@ -1,4 +1,8 @@
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -7,11 +11,13 @@ from scipy import sparse
 from sklearn.feature_extraction.text import TfidfTransformer
 from sklearn.preprocessing import normalize
 
-from model.data import split_cvs
-from model.evaluate import Judge, bootstrap, paired_difference
-from model.recommender import (CVError, Recommender, _keep_largest, bm25_matrix, count_words, first_components,
-                               fit_family_classifier, fit_lsa, make_vectorizer, tfidf_matrix, top_k, training_rows)
-from model.text import LEVEL_RANK, TOKEN, clean_cv, content_words, cv_level, level, strip_boilerplate
+from recommender.hybrid.data import split_cvs
+from recommender.hybrid.evaluate import Judge, bootstrap, paired_difference
+from recommender.hybrid import recommender
+from recommender.hybrid.recommender import (CVError, Recommender, _keep_largest, bm25_matrix, count_words,
+                                            first_components, fit_family_classifier, fit_lsa, make_vectorizer,
+                                            tfidf_matrix, top_k, training_rows)
+from recommender.hybrid.text import LEVEL_RANK, TOKEN, clean_cv, content_words, cv_level, level, strip_boilerplate
 
 JOBS = pd.DataFrame({
     "job_id": [f"j{i}" for i in range(8)],
@@ -152,6 +158,30 @@ class RecommenderTests(unittest.TestCase):
         for text in ["", "python", "Kế toán viên ba năm kinh nghiệm, lập báo cáo tài chính"]:
             with self.assertRaises(CVError):
                 rec.recommend(text)
+
+
+class SavedModelTests(unittest.TestCase):
+    def setUp(self):
+        vec = make_vectorizer(min_df=1).fit(DESCRIPTIONS)
+        self.rec = Recommender(JOBS, vec, *tfidf_matrix(count_words(DESCRIPTIONS, vec), None, 0), min_words=1)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "recommender.joblib"
+
+    def check_loaded(self):
+        text = "python django api services"
+        pd.testing.assert_frame_equal(Recommender.load(self.path).recommend(text), self.rec.recommend(text))
+
+    def test_save_and_load(self):
+        self.rec.save(self.path)
+        self.check_loaded()
+
+    def test_load_a_file_saved_when_the_code_was_in_model(self):
+        with (mock.patch.dict(sys.modules, {"model": recommender, "model.recommender": recommender}),
+              mock.patch.object(Recommender, "__module__", "model.recommender")):
+            self.rec.save(self.path)
+        self.check_loaded()
+        self.assertNotIn("model", sys.modules)
 
 
 class SecondRoundTests(unittest.TestCase):

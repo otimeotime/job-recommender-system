@@ -11,7 +11,7 @@ Two automatic measures, both averaged over CVs:
 Both are compared with what 10 random jobs would score. The CV text given to the model is
 text_title_hidden, so the model cannot read the target title (step C5).
 
-Fuller measures, used for the final report (Judge.details, see model/report.py):
+Fuller measures, used for the final report (Judge.details, see report.py):
 
   nDCG@10      graded relevance: 2 = right role, 1 = right field only, 0 = neither; rewards putting
                the best jobs first, not just having them somewhere in the 10
@@ -22,7 +22,7 @@ Fuller measures, used for the final report (Judge.details, see model/report.py):
   coverage     share of all jobs recommended to at least one CV, and distinct companies per top 10
 
 Every mean comes with a 95% bootstrap interval over CVs, and two models are compared with a paired
-bootstrap on the same CVs (model/report.py).
+bootstrap on the same CVs (report.py).
 """
 import json
 import re
@@ -30,7 +30,7 @@ import re
 import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer
 
-from model.text import LEVELS, TOKEN_PATTERN, content_words, level
+from recommender.hybrid.text import LEVELS, TOKEN_PATTERN, content_words, level
 
 
 def skill_rule(skill):

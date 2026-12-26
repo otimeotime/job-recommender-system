@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Stage 1 of the hybrid (model/fuse.py): for each CV, the final model's 300 best jobs.
+"""Stage 1 of the hybrid (fuse.py): for each CV, the final model's 300 best jobs.
 
-The final model (model/recommender.py, weights from model/improve.py) scores all 203,298 jobs for a CV. Its 300
-best jobs are kept with the value of every similarity for them, so that model/fuse.py and model/finetune.py can
+The final model (recommender.py, weights from improve.py) scores all 203,298 jobs for a CV. Its 300
+best jobs are kept with the value of every similarity for them, so that fuse.py and finetune.py can
 fuse scores over the same pool without loading the 850 MB model.
 
   pool       the 300 best jobs by the final model's combined score, chosen and sorted exactly as
-             model.recommender.top_k does before the company cap (argpartition to 300, then a stable sort by
+             recommender.top_k does before the company cap (argpartition to 300, then a stable sort by
              score), so the company cap applied to a pool in this order gives the final model's top 10
   values     the combined score and each similarity (tfidf, bm25, lsa, family, title, level, and prf, which
              the final weights do not use), all computed over every job before the 300 were taken; the family
              classifier's probabilities for the CV and the CV's seniority rank
-  reference  the final model's own top 10 for the test CVs (top_k over all jobs, as model/report.py ranks them)
+  reference  the final model's own top 10 for the test CVs (top_k over all jobs, as report.py ranks them)
              with every per-CV measure: the system the hybrid is compared with
   checks     the capped pool equals top_k's top 10 for every CV (no CV needs top_k's full-sort fallback), and
              the reference reproduces the final model's test measures in data/models/report.json
@@ -19,8 +19,8 @@ fuse scores over the same pool without loading the 850 MB model.
 Writes data/models/shared/candidates_{dev,test}.npz   the pools (format: data/models/shared/README.md)
        data/models/compare/current_final.npz         the reference: recs + per-CV measures, test CVs
 
-    python -m model.candidates              # about 5 minutes, 1.5 GB of memory for the final model
-    python -m model.candidates --out DIR    # the three files in DIR instead (to check a rerun)
+    python -m recommender.hybrid.candidates  # about 5 minutes, 1.5 GB of memory for the final model
+    python -m recommender.hybrid.candidates --out DIR  # the three files in DIR instead (to check a rerun)
 """
 import argparse
 import json
@@ -30,10 +30,10 @@ from pathlib import Path
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from model.data import MODELS, job_descriptions, load_cvs, load_jobs, split_cvs
-from model.embed import COMPARE, MEASURES, log, save_compare
-from model.evaluate import Judge, prepare_details
-from model.recommender import POOL, _capped, top_k
+from recommender.hybrid.data import MODELS, job_descriptions, load_cvs, load_jobs, split_cvs
+from recommender.hybrid.embed import COMPARE, MEASURES, log, save_compare
+from recommender.hybrid.evaluate import Judge, prepare_details
+from recommender.hybrid.recommender import POOL, _capped, top_k
 
 SHARED = MODELS / "shared"
 COMPONENTS = ["tfidf", "bm25", "lsa", "family", "title", "level", "prf"]
@@ -82,7 +82,7 @@ def main():
     shared, compare = (Path(args.out), Path(args.out)) if args.out else (SHARED, COMPARE)
     shared.mkdir(parents=True, exist_ok=True)
     threadpool_limits(THREADS)
-    from model.recommend import load_model
+    from recommender.hybrid.recommend import load_model
     log("loading the final model")
     model = load_model()
     assert (model.jobs.job_id.to_numpy() == load_jobs(["job_id"]).job_id.to_numpy()).all(), \

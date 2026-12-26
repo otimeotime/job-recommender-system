@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fine-tuning all-MiniLM-L6-v2 on our own data, in two stages: the dense part of the hybrid (model/fuse.py).
+"""Fine-tuning all-MiniLM-L6-v2 on our own data, in two stages: the dense part of the hybrid (fuse.py).
 
 Training data, built only from job postings and development CVs (never a test CV or a test label):
 
@@ -7,7 +7,7 @@ Training data, built only from job postings and development CVs (never a test CV
                    seniority words removed, "Senior Data Engineer II (Remote)" -> "data engineer"), from different
                    companies, both with at least MIN_DESC characters of description. At most CAP_PER_TITLE pairs
                    per title, so that "software engineer" does not dominate. The positive is the job text of
-                   model/embed.py (title + description without boilerplate); the anchor is the same text without
+                   embed.py (title + description without boilerplate); the anchor is the same text without
                    its title, as a CV's title is hidden
   B  CV triplets   anchor clean_cv(text_title_hidden) of a development CV. Positive: a job whose title names the
                    CV's role (Judge.role_jobs of the CV title, Enhancv CVs); for a CV with none, a same-family job
@@ -27,26 +27,26 @@ Training, stage A then stage B:
 
 Selection: the development CVs are split 80/20 (heldout_split: StratifiedGroupKFold, 5 folds, seed 0, by family
 and dup group). Stage B is first trained on the 80% part, and after each epoch the 20% held-out part is scored by
-ordering its candidate pools (data/models/shared/candidates_dev.npz, model/candidates.py) by the dense cosine
+ordering its candidate pools (data/models/shared/candidates_dev.npz, candidates.py) by the dense cosine
 alone (PoolEval), criterion nDCG@10: epoch 1 of the 2-epoch schedule was best. Stage B is then retrained on all
 development CVs with the same schedule, and its epoch-1 checkpoint is the final model (ft-minilm-ab). The 80%
-model of the same epoch (ft-minilm-ab-dev80) is kept: model/fuse.py tunes the hybrid's weights with it on the
+model of the same epoch (ft-minilm-ab-dev80) is kept: fuse.py tunes the hybrid's weights with it on the
 held-out part, which it never saw.
 
 Writes data/models/finetune/data/          A pairs, B triplets (row indices) and their stats
        data/models/finetune/runs/<run>/    the model after each epoch, train.json (losses, held-out scores, times)
-       data/models/emb/<name>/             all jobs and CVs encoded by a run (format of model/embed.py)
+       data/models/emb/<name>/             all jobs and CVs encoded by a run (format of embed.py)
        data/models/finetune/summary.json   every run's held-out scores, the training data, leakage checks
        data/models/finetune/finetune.log
 
-    python -m model.finetune data                                                 # pairs and triplets, 1 min
-    python -m model.finetune train a-p1 --stage a                                 # 15 min (GPU)
-    python -m model.finetune train a1-then-b --stage b --init a-p1 --fold dev80   # 10 min: the epoch on held-out
-    python -m model.finetune train ft-ab-dev --stage b --init a-p1 --fold dev     # 14 min: all development CVs
-    python -m model.finetune encode a1-then-b ft-minilm-ab-dev80 --epoch 1        # all jobs and CVs, 5 min
-    python -m model.finetune encode ft-ab-dev ft-minilm-ab --epoch 1 --selection-emb ft-minilm-ab-dev80
-    python -m model.finetune report                                               # selection table, leakage
-    python -m model.fuse                                                          # then the hybrid, dev and test
+    python -m recommender.hybrid.finetune data  # pairs and triplets, 1 min
+    python -m recommender.hybrid.finetune train a-p1 --stage a  # 15 min (GPU)
+    python -m recommender.hybrid.finetune train a1-then-b --stage b --init a-p1 --fold dev80  # 10 min: the epoch on held-out
+    python -m recommender.hybrid.finetune train ft-ab-dev --stage b --init a-p1 --fold dev  # 14 min: all development CVs
+    python -m recommender.hybrid.finetune encode a1-then-b ft-minilm-ab-dev80 --epoch 1  # all jobs and CVs, 5 min
+    python -m recommender.hybrid.finetune encode ft-ab-dev ft-minilm-ab --epoch 1 --selection-emb ft-minilm-ab-dev80
+    python -m recommender.hybrid.finetune report  # selection table, leakage
+    python -m recommender.hybrid.fuse  # then the hybrid, dev and test
 """
 import argparse
 import json
@@ -60,12 +60,12 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
-from model import candidates, embed
-from model.data import MODELS, load_cvs, load_jobs, split_cvs
-from model.embed import CHARS_PER_TOKEN, CV_CHARS, job_keys, log, objective, quick, rows_of
-from model.evaluate import Judge, prepare_details
-from model.recommender import top_k
-from model.text import clean_cv
+from recommender.hybrid import candidates, embed
+from recommender.hybrid.data import MODELS, load_cvs, load_jobs, split_cvs
+from recommender.hybrid.embed import CHARS_PER_TOKEN, CV_CHARS, job_keys, log, objective, quick, rows_of
+from recommender.hybrid.evaluate import Judge, prepare_details
+from recommender.hybrid.recommender import top_k
+from recommender.hybrid.text import clean_cv
 
 OUT = MODELS / "finetune"
 SEED = 0
@@ -506,7 +506,7 @@ def main():
     log_dir = getattr(args, "out", None) or OUT
     log_dir.mkdir(parents=True, exist_ok=True)
     embed.LOG_FILE = log_dir / "finetune.log"
-    log(f"python -m model.finetune {' '.join(sys.argv[1:])}")
+    log(f"python -m recommender.hybrid.finetune {' '.join(sys.argv[1:])}")
     import transformers
     transformers.logging.set_verbosity_error()
     {"data": cmd_data, "train": cmd_train, "encode": cmd_encode, "report": cmd_report}[args.cmd](args)

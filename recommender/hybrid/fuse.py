@@ -2,18 +2,18 @@
 """The hybrid: the final model's score fused with the fine-tuned MiniLM cosine and the JobBERT-v2 title channel.
 
   final       the final model's combined score (tfidf, bm25, lsa, family classifier, title feedback, level;
-              model/recommender.py), from its candidate pools (data/models/shared/candidates_*.npz, model/candidates.py)
-  dense       the cosine of CV and job text under MiniLM fine-tuned by model/finetune.py (emb/ft-minilm-ab)
-  jobbert     the cosine of the job's JobBERT-v2 title vector and the CV's (emb/jobbert, model/embed.py)
+              recommender.py), from its candidate pools (data/models/shared/candidates_*.npz, candidates.py)
+  dense       the cosine of CV and job text under MiniLM fine-tuned by finetune.py (emb/ft-minilm-ab)
+  jobbert     the cosine of the job's JobBERT-v2 title vector and the CV's (emb/jobbert, embed.py)
   candidates  per CV, the union of the final model's 300 best jobs and the dense model's 300 best jobs over all
               203,298 jobs. A job outside the final model's pool gets the pool's lowest final score: its true score
               is at most that, and computing it would mean loading the 850 MB model
   score       z(final) + w z(dense) + v z(jobbert), each z-normalised over the CV's candidates
-  top 10      model.recommender.top_k over the candidates, at most 2 jobs per company
+  top 10      recommender.top_k over the candidates, at most 2 jobs per company
   tuning      w and v on a grid over development CVs the dense model never saw: the 20% held-out part
-              (model.finetune.heldout_split), scored with the same recipe trained on the other 80% (the
+              (finetune.heldout_split), scored with the same recipe trained on the other 80% (the
               selection_emb of the dense model's meta.json, emb/ft-minilm-ab-dev80). Objective family P@10 + role
-              P@10 + 1/4 level match, as model/improve.py; a weight whose best value is the largest one tried is
+              P@10 + 1/4 level match, as improve.py; a weight whose best value is the largest one tried is
               then raised further (x1.5 at a time) while the objective rises. The test CVs are scored once, with
               the settings fixed and the dense model retrained on all development CVs
   chosen      w = 3, v = 1 (held-out objective 1.1213)
@@ -23,8 +23,8 @@ Writes data/models/compare/hybrid_ft-minilm-ab_jobbert.npz   the test CVs: recs 
                                        compare/current_final.npz (the final model alone), per-site split
        data/models/fuse/fuse.log
 
-    python -m model.fuse              # after model.candidates, model.embed and model.finetune encode; 2 min
-    python -m model.fuse --out DIR    # every file in DIR instead (to check a rerun)
+    python -m recommender.hybrid.fuse  # after candidates, embed and finetune encode; 2 min
+    python -m recommender.hybrid.fuse --out DIR  # every file in DIR instead (to check a rerun)
 """
 import argparse
 import json
@@ -33,13 +33,13 @@ from pathlib import Path
 
 import numpy as np
 
-from model import candidates, embed
-from model.data import MODELS, load_cvs, load_jobs, split_cvs
-from model.embed import (COMPARE, EMB, MEASURES, Scorer, by_site, full_measures, job_keys, log, objective, quick,
-                         rows_of, save_compare, summarize)
-from model.evaluate import Judge, paired_difference, prepare_details
-from model.finetune import heldout_split, subset_facts
-from model.recommender import top_k
+from recommender.hybrid import candidates, embed
+from recommender.hybrid.data import MODELS, load_cvs, load_jobs, split_cvs
+from recommender.hybrid.embed import (COMPARE, EMB, MEASURES, Scorer, by_site, full_measures, job_keys, log,
+                                      objective, quick, rows_of, save_compare, summarize)
+from recommender.hybrid.evaluate import Judge, paired_difference, prepare_details
+from recommender.hybrid.finetune import heldout_split, subset_facts
+from recommender.hybrid.recommender import top_k
 
 OUT = MODELS / "fuse"
 DENSE = "ft-minilm-ab"
@@ -87,7 +87,7 @@ def rank(rows, w, v, companies, postings):
 
 def tune(rows, judge, facts, companies, postings):
     """The best (w, v) of the grid on the given CVs. A weight whose best value is the largest one tried is then
-    raised further (x1.5 at a time, the other fixed) while the objective rises, as in model/improve.py."""
+    raised further (x1.5 at a time, the other fixed) while the objective rises, as in improve.py."""
     results = []
 
     def score(cfg):
@@ -120,12 +120,12 @@ def main():
     out_npz, out = (Path(args.out), Path(args.out)) if args.out else (COMPARE, OUT)
     out.mkdir(parents=True, exist_ok=True)
     embed.LOG_FILE = out / "fuse.log"
-    log(f"python -m model.fuse {' '.join(sys.argv[1:])}")
+    log(f"python -m recommender.hybrid.fuse {' '.join(sys.argv[1:])}")
     name = f"hybrid_{args.dense}_jobbert"
     meta = json.loads((EMB / args.dense / "meta.json").read_text(encoding="utf-8"))
     selection = meta.get("training", {}).get("selection_emb")
     if not selection:
-        sys.exit(f"{args.dense}: no selection_emb in meta.json (python -m model.finetune encode ... --selection-emb)")
+        sys.exit(f"{args.dense}: no selection_emb in meta.json (python -m recommender.hybrid.finetune encode ... --selection-emb)")
     sel_training = json.loads((EMB / selection / "meta.json").read_text(encoding="utf-8"))["training"]
     assert sel_training["fold"] == "dev80", f"{selection} was trained on the held-out development CVs"
 

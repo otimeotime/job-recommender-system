@@ -6,7 +6,7 @@
   title  jobs whose titles look like the titles of the CV's best jobs (a guess at the CV's role)
   level  a penalty when the job's seniority is far from the CV's (estimated from its years of experience)
 
-Starting from the round-one model (model/experiments.py), the feedback strength is chosen first, then each
+Starting from the round-one model (experiments.py), the feedback strength is chosen first, then each
 weight is changed in turn, keeping a change only if it raises the development objective, for two rounds
 (coordinate search). The test CVs are scored once, at the end. The objective adds a quarter of the level
 match to the round-one objective (family P@10 + role P@10), so seniority counts but less than field and role.
@@ -14,7 +14,7 @@ match to the round-one objective (family P@10 + role P@10), so seniority counts 
 Writes data/models/improve.json          every number, for the report
        data/models/recommender.joblib    the improved model (the round-one model is kept as recommender_round1.joblib)
 
-    python -m model.improve      # about 30 minutes; run python -m model.experiments first
+    python -m recommender.hybrid.improve  # about 30 minutes; run python -m recommender.hybrid.experiments first
 """
 import json
 import shutil
@@ -24,12 +24,12 @@ from scipy import sparse
 from sklearn.feature_extraction.text import TfidfTransformer
 from sklearn.preprocessing import normalize
 
-from model.data import MODELS, load_cvs, split_cvs
-from model.evaluate import Judge, paired_difference, prepare_details
-from model.experiments import CACHE, log, run
-from model.recommend import MODEL_FILE, load_model
-from model.recommender import Recommender, bm25_matrix
-from model.text import LEVEL_RANK, cv_level, level
+from recommender.hybrid.data import MODELS, load_cvs, split_cvs
+from recommender.hybrid.evaluate import Judge, paired_difference, prepare_details
+from recommender.hybrid.experiments import CACHE, log, run
+from recommender.hybrid.recommend import MODEL_FILE, load_model
+from recommender.hybrid.recommender import Recommender, bm25_matrix
+from recommender.hybrid.text import LEVEL_RANK, cv_level, level
 
 ROUND1_FILE = MODELS / "recommender_round1.joblib"
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Recommend jobs for one CV with the saved model (made by python -m model.experiments, then model.improve).
+"""Recommend jobs for one CV with the saved model (made by experiments.py, then improve.py).
 
-    python -m model.recommend path/to/cv.pdf        # or a .txt file
-    python -m model.recommend path/to/cv.txt -k 20
-    python -m model.recommend cv.pdf --country VN SG --workplace remote hybrid --employment internship
+    python -m recommender.hybrid.recommend path/to/cv.pdf  # or a .txt file
+    python -m recommender.hybrid.recommend path/to/cv.txt -k 20
+    python -m recommender.hybrid.recommend cv.pdf --country VN SG --workplace remote hybrid --employment internship
 
 From code (for example the web app):
 
-    from model.recommend import load_model
+    from recommender.hybrid.recommend import load_model
     model = load_model()                  # 10-20 s and about 1.5 GB; load once, reuse for every CV
     table = model.recommend(cv_text, k=10, countries=["VN"])   # raises CVError for an unusable CV
 """
@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from model.data import JOB_COLUMNS, MODELS, load_jobs
-from model.recommender import WEAK_SCORE, CVError, Recommender
+from recommender.hybrid.data import JOB_COLUMNS, MODELS, load_jobs
+from recommender.hybrid.recommender import WEAK_SCORE, CVError, Recommender
 
 MODEL_FILE = MODELS / "recommender.joblib"
 

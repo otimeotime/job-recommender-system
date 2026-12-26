@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Full evaluation of the saved model on the test CVs: every measure in model/evaluate.py, with 95%
+"""Full evaluation of the saved model on the test CVs: every measure in evaluate.py, with 95%
 intervals, the share of each layer (ablation), and a paired comparison of the final model with TF-IDF alone.
 
-    python -m model.report        # a few minutes; writes data/models/report.json and prints a table
+    python -m recommender.hybrid.report  # a few minutes; writes data/models/report.json and prints a table
 """
 import json
 
 import numpy as np
 
-from model.data import MODELS, job_descriptions, load_cvs, split_cvs
-from model.evaluate import Judge, bootstrap, paired_difference, prepare_details
-from model.experiments import run
-from model.recommend import load_model
+from recommender.hybrid.data import MODELS, job_descriptions, load_cvs, split_cvs
+from recommender.hybrid.evaluate import Judge, bootstrap, paired_difference, prepare_details
+from recommender.hybrid.experiments import run
+from recommender.hybrid.recommend import load_model
 
 MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]
 RANDOM_JOBS = 300  # random jobs used to estimate the random skill cover

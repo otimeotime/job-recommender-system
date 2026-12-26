@@ -15,7 +15,7 @@ Writes data/models/experiments.json   every number below, for the report
        data/models/recommender.joblib the chosen model (load with Recommender.load)
        data/models/cache/*.npz        word counts, so a rerun skips the slow counting
 
-    python -m model.experiments        # about 30-40 minutes the first time
+    python -m recommender.hybrid.experiments  # about 30-40 minutes the first time
 """
 import json
 import time
@@ -25,11 +25,11 @@ from scipy import sparse
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GroupShuffleSplit
 
-from model.data import MODELS, descriptions, load_cvs, load_jobs, split_cvs
-from model.evaluate import Judge
-from model.recommender import (Recommender, count_words, first_components, fit_family_classifier, fit_lsa,
-                               make_vectorizer, tfidf_matrix, top_k, training_rows)
-from model.text import strip_boilerplate
+from recommender.hybrid.data import MODELS, descriptions, load_cvs, load_jobs, split_cvs
+from recommender.hybrid.evaluate import Judge
+from recommender.hybrid.recommender import (Recommender, count_words, first_components, fit_family_classifier,
+                                            fit_lsa, make_vectorizer, tfidf_matrix, top_k, training_rows)
+from recommender.hybrid.text import strip_boilerplate
 
 CACHE = MODELS / "cache"
 VOCAB_SAMPLE = 60000  # jobs used to build the vocabulary; counts and IDF then use all jobs

@@ -17,6 +17,7 @@ A job's score is a weighted sum of similarities between the CV and the job (`wei
 
 Only the team's own job data is used to fit anything: no pretrained models, no outside datasets.
 """
+import sys
 from dataclasses import dataclass, field
 
 import joblib
@@ -28,7 +29,7 @@ from sklearn.feature_extraction.text import CountVectorizer, TfidfTransformer
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import normalize
 
-from model.text import LEVEL_RANK, TOKEN_PATTERN, clean_cv, content_words, cv_level
+from recommender.hybrid.text import LEVEL_RANK, TOKEN_PATTERN, clean_cv, content_words, cv_level
 
 POOL = 300  # candidates sorted per CV before the company cap is applied
 # Below this score a job matches the CV weakly. With the saved weights and no filter, the 10th job of 99% of
@@ -184,7 +185,7 @@ class Recommender:
     P: np.ndarray | None = None               # jobs x families, classifier probabilities
     weights: dict = field(default_factory=lambda: {"tfidf": 1.0})
     company_cap: int = 2
-    # Second-round parts (model/improve.py). Plain defaults, so models saved before them still load.
+    # Second-round parts (improve.py). Plain defaults, so models saved before them still load.
     B: sparse.csr_matrix | None = None        # jobs x words, BM25 weights
     T: sparse.csr_matrix | None = None        # jobs x words, TF-IDF of the title only, rows of length 1
     job_levels: np.ndarray | None = None      # seniority rank of each job title (no level word = mid)
@@ -306,6 +307,14 @@ class Recommender:
 
     @staticmethod
     def load(path):
-        model = joblib.load(path)
+        # Files saved before this code moved from model/ to recommender/hybrid/ name the class
+        # model.recommender.Recommender, so that name points here while the file is read.
+        added = [name for name in ("model", "model.recommender") if name not in sys.modules]
+        sys.modules.update({name: sys.modules[__name__] for name in added})
+        try:
+            model = joblib.load(path)
+        finally:
+            for name in added:
+                del sys.modules[name]
         model.__post_init__()  # models saved before `postings` existed lack it
         return model

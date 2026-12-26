@@ -1,7 +1,7 @@
 """Score every system on the blind LLM judgments (top 5), with paired bootstrap vs current_final,
 inter-judge agreement (Cohen's kappa), and how often the rule labels agree with the judges.
 
-    python -m model.judge_score JUDGE_DIR    (e.g. data/models/judge)
+    python -m recommender.hybrid.judge_score JUDGE_DIR    (e.g. data/models/judge)
 
 Writes JUDGE_DIR/judge_scores.json."""
 import glob
@@ -12,8 +12,8 @@ from collections import defaultdict
 
 import numpy as np
 
-from model.evaluate import Judge, paired_difference
-from model.data import load_cvs, load_jobs, split_cvs
+from recommender.hybrid.evaluate import Judge, paired_difference
+from recommender.hybrid.data import load_cvs, load_jobs, split_cvs
 
 judge_dir = sys.argv[1]
 info = json.load(open(os.path.join(judge_dir, "pool.json"), encoding="utf-8"))

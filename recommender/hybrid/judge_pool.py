@@ -1,12 +1,12 @@
 """Blind pooled judging set: a stratified sample of test CVs, and the union of each system's top 5 for them.
 
-    python -m model.judge_pool OUT_DIR SYSTEM [SYSTEM ...]    (e.g. data/models/judge current_final ...)
+    python -m recommender.hybrid.judge_pool OUT_DIR SYSTEM [SYSTEM ...]    (e.g. data/models/judge current_final ...)
 
 Writes OUT_DIR/batch_<k>.md (what judges read: no system names, jobs shuffled) and OUT_DIR/pool.json
 (which systems put each job at which rank; judges never see it). Re-running with more systems adds only
 the new (CV, job) pairs to OUT_DIR/extra_<k>.md, so earlier judgments stay valid.
 The judging rubric is written to OUT_DIR/RUBRIC.md. Judgments go in OUT_DIR/labels_<batch>_<judge>.jsonl and
-are scored by model/judge_score.py."""
+are scored by judge_score.py."""
 import json
 import os
 import sys
@@ -14,8 +14,8 @@ import sys
 import numpy as np
 import pandas as pd
 
-from model.data import job_descriptions, load_cvs, load_jobs, split_cvs
-from model.text import strip_boilerplate
+from recommender.hybrid.data import job_descriptions, load_cvs, load_jobs, split_cvs
+from recommender.hybrid.text import strip_boilerplate
 
 N_CVS, TOP, PER_BATCH, SEED = 40, 5, 5, 7
 CV_CHARS, JOB_CHARS = 2500, 900

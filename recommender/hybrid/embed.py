@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Sentence encoders for the hybrid (model/fuse.py): job texts, job and CV vectors, the JobBERT-v2 title channel.
+"""Sentence encoders for the hybrid (fuse.py): job texts, job and CV vectors, the JobBERT-v2 title channel.
 
 Each model embeds every job and every CV; a job's score for a CV is the cosine of the two vectors.
 
-  job text   JOB_INPUT: title + "\\n" + description without boilerplate lines (model.text.strip_boilerplate),
+  job text   JOB_INPUT: title + "\\n" + description without boilerplate lines (text.strip_boilerplate),
              cut at the model's max length. JobBERT-v2 reads the title only (it is a job-title model)
   CV text    CV_INPUT: clean_cv(text_title_hidden), truncated at the max length; the CV's own title is never read
   format     fixed on development CVs (the comparison is kept in data/models/emb/setup.json): title + description
              beat the title alone for jobs, and a truncated CV beat the mean of its max-length chunks. The model's
              query instruction goes before the CV; all-MiniLM-L6-v2 has none, so the CV goes in as it is
   minilm     zero-shot all-MiniLM-L6-v2, used only as the first stage of the JobBERT channel. The hybrid's dense
-             part is MiniLM fine-tuned by model/finetune.py, which encodes with the functions here
+             part is MiniLM fine-tuned by finetune.py, which encodes with the functions here
   jobbert    a title channel: JobBERT-v2 embeds all 203,298 job titles; a CV is the mean JobBERT vector of the
              titles of its 20 best jobs by the zero-shot MiniLM cosine (a semantic version of the final model's
              `title` part, which does the same with TF-IDF title vectors)
@@ -22,8 +22,8 @@ Writes data/models/emb/<name>/jobs.npy      float16, L2-normalised, jobs.parquet
        data/models/emb/cache/job_text.parquet  the job input texts, shared by every model
        data/models/emb/embed.log
 
-    python -m model.embed cache                    # job texts without boilerplate, once (about 5 min)
-    python -m model.embed encode minilm jobbert    # MiniLM: jobs and CVs (6 min); JobBERT: titles, then CVs (2 min)
+    python -m recommender.hybrid.embed cache  # job texts without boilerplate, once (about 5 min)
+    python -m recommender.hybrid.embed encode minilm jobbert  # MiniLM: jobs and CVs (6 min); JobBERT: titles, then CVs (2 min)
 """
 import argparse
 import json
@@ -35,9 +35,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from model.data import MODELS, descriptions, job_descriptions, load_cvs, load_jobs
-from model.evaluate import bootstrap
-from model.text import clean_cv, strip_boilerplate
+from recommender.hybrid.data import MODELS, descriptions, job_descriptions, load_cvs, load_jobs
+from recommender.hybrid.evaluate import bootstrap
+from recommender.hybrid.text import clean_cv, strip_boilerplate
 
 EMB = MODELS / "emb"
 COMPARE = MODELS / "compare"
@@ -315,7 +315,7 @@ def job_keys(jobs):
 
 
 def objective(s):
-    """The development objective of model/improve.py."""
+    """The development objective of improve.py."""
     return s["family_p10"] + s["role_p10"] + 0.25 * s["level_match"]
 
 
@@ -342,7 +342,7 @@ def by_site(details, sites):
 
 
 def save_compare(name, recs, details, cv_ids, folder=COMPARE):
-    """<folder>/<name>.npz: a system's top 10 on the test CVs and every per-CV measure (model/compare.py)."""
+    """<folder>/<name>.npz: a system's top 10 on the test CVs and every per-CV measure (compare.py)."""
     folder.mkdir(parents=True, exist_ok=True)
     np.savez(folder / f"{name}.npz", recs=np.array(recs, dtype=np.int64), cv_id=np.array(cv_ids, dtype=str),
              **{m: details[m] for m in MEASURES})
@@ -384,7 +384,7 @@ def cmd_encode(args):
         spec = SPECS[name]
         titles_only = name == "jobbert"
         if titles_only and not (EMB / FIRST_STAGE / "cvs.npy").exists():
-            sys.exit(f"jobbert: the CV side needs {FIRST_STAGE} first (python -m model.embed encode {FIRST_STAGE})")
+            sys.exit(f"jobbert: the CV side needs {FIRST_STAGE} first (python -m recommender.hybrid.embed encode {FIRST_STAGE})")
         enc = load_encoder(spec["id"], spec["max_len"])
         meta = {"model_id": spec["id"], "revision": revision(spec["id"]), "max_length": spec["max_len"],
                 "dim": dimension(enc), "query_prompt": QUERY_PROMPT, "passage_prompt": "",
@@ -428,7 +428,7 @@ def main():
     args = parser.parse_args()
     EMB.mkdir(parents=True, exist_ok=True)
     LOG_FILE = EMB / "embed.log"
-    log(f"python -m model.embed {' '.join(sys.argv[1:])}")
+    log(f"python -m recommender.hybrid.embed {' '.join(sys.argv[1:])}")
     if args.cmd == "cache":
         build_text_cache(load_jobs(["job_id", "title"]))
     else:

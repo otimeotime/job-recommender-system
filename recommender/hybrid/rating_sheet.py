@@ -4,7 +4,7 @@
 1. Make a sheet: for a few test CVs, the top 10 jobs of two systems (TF-IDF alone and the final model)
    are pooled, shuffled and shown without saying which system found them, so the rater is not biased.
 
-       python -m model.rating_sheet make --cvs 10
+       python -m recommender.hybrid.rating_sheet make --cvs 10
 
    Writes data/models/rating/sheet.csv (open in Excel) and key.csv (which system ranked which job; don't open
    it while rating). Each CV has at most 20 jobs, usually fewer because the systems overlap.
@@ -15,7 +15,7 @@
 
 3. Score:
 
-       python -m model.rating_sheet score
+       python -m recommender.hybrid.rating_sheet score
 
    Prints P@10 (rating 1 or 2), strict P@10 (rating 2), nDCG@10 per system, the paired difference between
    the two systems, and agreement between the raters (weighted Cohen's kappa) if `rating_2` is filled.
@@ -28,10 +28,10 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import cohen_kappa_score
 
-from model.data import MODELS, job_descriptions, load_cvs, split_cvs
-from model.experiments import run
-from model.recommend import load_model
-from model.text import strip_boilerplate
+from recommender.hybrid.data import MODELS, job_descriptions, load_cvs, split_cvs
+from recommender.hybrid.experiments import run
+from recommender.hybrid.recommend import load_model
+from recommender.hybrid.text import strip_boilerplate
 
 FOLDER = MODELS / "rating"
 SYSTEMS = {"A": {"tfidf": 1}}  # "B" is the final model, added from the saved weights

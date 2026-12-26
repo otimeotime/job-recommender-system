@@ -1,7 +1,7 @@
 """One table of every system in data/models/compare/*.npz on the same 772 test CVs, with the paired
 bootstrap difference of each measure against current_final (* = p < 0.05).
 
-    python -m model.compare
+    python -m recommender.hybrid.compare
 
 Writes data/models/compare/summary_all.json."""
 import glob
@@ -10,7 +10,7 @@ import os
 
 import numpy as np
 
-from model.evaluate import bootstrap, paired_difference
+from recommender.hybrid.evaluate import bootstrap, paired_difference
 
 MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]
 files = sorted(glob.glob("data/models/compare/*.npz"))

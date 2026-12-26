@@ -138,7 +138,7 @@ Each was fixed with the rules described above, and each fix has a unit test.
 - **The check uses generated PDFs.** They cover many layouts and PDF producers, but they are not real CVs exported from Word or Canva. Real uploads should be spot-checked once the web app runs.
 - **A quirk in the training data:** 9 Enhancv CVs still contain the original person's name, which preprocessing did not remove. The parser removes names from uploads, so these 9 CVs differ slightly from uploads.
 
-## 2. TF-IDF model (`recommender/tfidf.py`)
+## 2. TF-IDF model (`recommender/tfidf/`)
 
 **Job:** score every job against a CV and return the best ones.
 
