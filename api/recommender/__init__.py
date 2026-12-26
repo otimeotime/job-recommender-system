@@ -1,4 +1,6 @@
-"""Pick the recommender named by the RECOMMENDER setting ("mock" or "package.module:ClassName")."""
+"""Choose the recommendation model. The RECOMMENDER setting names it: "mock", or
+"package.module:ClassName".
+"""
 import importlib
 from functools import lru_cache
 
@@ -10,6 +12,10 @@ __all__ = ["Filters", "NullProgress", "Progress", "Recommendation", "Recommender
 
 
 def load_recommender(spec, session_factory=SessionLocal) -> Recommender:
+    """Usage: Load a model by name.
+    Input: spec (value of RECOMMENDER), session_factory (opens a database session).
+    Output: the model; raises ValueError if the name is not valid.
+    """
     if spec == "mock":
         from api.recommender.mock import MockRecommender
         return MockRecommender(session_factory)
@@ -22,5 +28,8 @@ def load_recommender(spec, session_factory=SessionLocal) -> Recommender:
 
 @lru_cache(maxsize=1)
 def get_recommender() -> Recommender:
-    """FastAPI dependency. Built once, because a real model is slow to load."""
+    """Usage: Give the model to the web requests. It is loaded once, because loading can be slow.
+    Input: none.
+    Output: the model.
+    """
     return load_recommender(config.RECOMMENDER)

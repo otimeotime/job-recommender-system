@@ -1,20 +1,8 @@
 #!/usr/bin/env python3
-"""Second round: directions beyond the original plan, tried on the development CVs.
-
-  bm25   BM25 instead of, or next to, TF-IDF cosine
-  prf    pseudo-relevance feedback (Rocchio): the CV vector moves toward the average of its 20 best jobs
-  title  jobs whose titles look like the titles of the CV's best jobs (a guess at the CV's role)
-  level  a penalty when the job's seniority is far from the CV's (estimated from its years of experience)
-
-Starting from the round-one model (experiments.py), the feedback strength is chosen first, then each
-weight is changed in turn, keeping a change only if it raises the development objective, for two rounds
-(coordinate search). The test CVs are scored once, at the end. The objective adds a quarter of the level
-match to the round-one objective (family P@10 + role P@10), so seniority counts but less than field and role.
-
-Writes data/models/improve.json          every number, for the report
-       data/models/recommender.joblib    the improved model (the round-one model is kept as recommender_round1.joblib)
-
-    python -m recommender.hybrid.improve  # about 30 minutes; run python -m recommender.hybrid.experiments first
+"""Add more parts to the word model: BM25, feedback from the best jobs, title and seniority. Each
+weight is changed in turn and kept only if the development CVs score higher. Run it with `python -m
+recommender.hybrid.improve` after experiments.py (30 minutes); it writes data/models/improve.json
+and the new recommender.joblib.
 """
 import json
 import shutil
@@ -31,20 +19,25 @@ from recommender.hybrid.recommend import MODEL_FILE, load_model
 from recommender.hybrid.recommender import Recommender, bm25_matrix
 from recommender.hybrid.text import LEVEL_RANK, cv_level, level
 
-ROUND1_FILE = MODELS / "recommender_round1.joblib"
+ROUND1_FILE = MODELS / "recommender_round1.joblib"  # copy of the model made by experiments.py
 
-BETAS = [0.5, 1, 2, 4]
-TRIES = {"tfidf": [0, 0.5, 1, 2], "bm25": [0, 0.25, 0.5, 1], "prf": [0, 0.5, 1, 2],
+BETAS = [0.5, 1, 2, 4]  # strengths of the feedback that are tried
+TRIES = {"tfidf": [0, 0.5, 1, 2], "bm25": [0, 0.25, 0.5, 1], "prf": [0, 0.5, 1, 2],  # part -> weights that are tried
          "lsa": [0, 0.25, 0.5, 1], "family": [0, 0.2, 0.35, 0.5, 0.75, 1, 1.5],
          "title": [0, 0.05, 0.1, 0.2, 0.3, 0.5], "level": [0, 0.05, 0.1, 0.2, 0.4]}
-ROUNDS = 2
+ROUNDS = 2  # how many times all weights are tried
 
 
 def objective(s):
+    """Usage: Compute the value used to choose settings: seniority counts a quarter.
+    Input: s (dict of measures).
+    Output: the value.
+    """
     return s["family_p10"] + s["role_p10"] + 0.25 * s["level_match"]
 
 
 def main():
+    """Usage: Add the parts, choose the weights and save the model. Input: none. Output: none."""
     round1 = json.loads((MODELS / "experiments.json").read_text(encoding="utf-8"))
     if not ROUND1_FILE.exists():  # first run: the saved model is the round-one model
         shutil.copy(MODEL_FILE, ROUND1_FILE)
@@ -67,6 +60,10 @@ def main():
     sets = {"dev": dev, "test": test}
 
     def evaluate(grid, on="dev"):
+        """Usage: Score some weight settings.
+        Input: grid (list of weights), on (CV set).
+        Output: a list of dicts of measures.
+        """
         out = []
         for recs in run(rec, sets[on], grid):
             d = judge.details(recs, facts[on])

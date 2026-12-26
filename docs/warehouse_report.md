@@ -1,10 +1,9 @@
 # Data Warehouse Report
 
-The data warehouse holds the 203,298 jobs of the final job table in a form made for counting and comparing. The Statistics page of the website reads from it.
+The data warehouse holds the 203,298 jobs of the final job table in a form made for counting and comparing. This report describes the version in `warehouse/`, which works on its own with SQLite. The website uses the same tables, built by `api/dw.py`.
 
 ```bash
 python -m warehouse.dw       # build it: data/warehouse/warehouse.db and load_log.json
-streamlit run app.py         # then choose "Statistics" in the sidebar
 ```
 
 ## 1. Where it fits

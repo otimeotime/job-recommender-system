@@ -1,13 +1,6 @@
-"""A stand-in recommender, so the web can be built and demoed before the model exists.
-
-It is rule-based and deterministic (the same CV always gives the same result):
-1. The CV's field comes from the team's own title rules (pipeline/families.py), applied to the
-   first short lines of the CV, where the headline or target title usually is.
-2. Candidates are the newest active jobs that pass the filters, jobs in that field first.
-3. Score = 0.55 x skill overlap + 0.30 x same field + 0.15 x title words found in the CV.
-4. At most MAX_PER_COMPANY jobs per company in the result, as the preprocessing report suggests.
-
-It is not a model and its scores mean nothing beyond ordering. Replace it through RECOMMENDER.
+"""A simple rule-based recommender, used until a real model is connected. Its score is 0.55 x shared
+skills + 0.30 x same job family + 0.15 x title words found in the CV. The same CV always gives the
+same result.
 """
 import re
 from collections import Counter
@@ -19,21 +12,29 @@ from api.recommender.base import Filters, NullProgress, Progress, Recommendation
 from api.skills import find_skills
 from pipeline.families import family_of
 
-CANDIDATES = 3000
+CANDIDATES = 3000  # most jobs scored for one CV
 DESCRIPTION_CHARS = 4000   # only the start of each description is scanned, to stay fast
-MAX_PER_COMPANY = 2
-WORD_RE = re.compile(r"[a-z][a-z+#.]{2,}")
+MAX_PER_COMPANY = 2  # most jobs shown per company
+WORD_RE = re.compile(r"[a-z][a-z+#.]{2,}")  # finds the words of a title or CV
+# title words that say nothing about the occupation
 TITLE_STOP = {"senior", "junior", "lead", "staff", "principal", "intern", "and", "the", "for", "with",
               "remote", "hybrid", "contract", "full", "time", "part", "level", "associate", "head"}
 
 
 def guess_family(cv_text):
-    """The CV's field: the first short line that a family rule matches, else the most common."""
+    """Usage: Guess the job family of a CV.
+    Input: cv_text.
+    Output: the family, or None.
+    """
     return explain_family(cv_text)[0]
 
 
 def explain_family(cv_text):
-    """(family, facts): the guess and why, for the diagram's hover card."""
+    """Usage: Guess the job family from the first short lines, else from the most common family of
+    all short lines.
+    Input: cv_text.
+    Output: (family or None, list of facts shown on the website).
+    """
     lines = [l.strip() for l in cv_text.split("\n") if 2 < len(l.strip()) <= 80]
     for i, line in enumerate(lines[:8]):
         family, matched = family_of(line)
@@ -50,13 +51,19 @@ def explain_family(cv_text):
 
 
 def title_words(title):
+    """Usage: Get the useful words of a job title.
+    Input: title.
+    Output: a set of words.
+    """
     return {w for w in WORD_RE.findall((title or "").lower()) if w not in TITLE_STOP}
 
 
 class MockRecommender:
-    name = "mock"
-    version = "mock-0.1"
-    stages = [
+    """Rule-based recommender with the methods listed in base.py."""
+
+    name = "mock"  # name shown on the website
+    version = "mock-0.1"  # version saved with each result
+    stages = [  # steps for the diagram: (id, name shown, explanation shown)
         ("family", "Đoán ngành", "Đoán nhóm ngành nghề của CV (1 trong 19 nhóm, vd. Data & AI) từ dòng tiêu đề."),
         ("skills", "Trích kỹ năng", "Tìm các kỹ năng (Python, SQL, AWS…) có trong CV theo từ điển kỹ năng."),
         ("retrieve", "Lọc ứng viên", f"Lấy tối đa {CANDIDATES:,} tin còn hạn khớp bộ lọc, ưu tiên cùng ngành, mới nhất."),
@@ -65,9 +72,18 @@ class MockRecommender:
     ]
 
     def __init__(self, session_factory):
-        self.session_factory = session_factory
+        """Usage: Store the database access.
+        Input: session_factory (opens a database session).
+        Output: none.
+        """
+        self.session_factory = session_factory  # opens a database session
 
     def _candidates(self, session, filters, prefer_family, exclude=None, limit=CANDIDATES):
+        """Usage: Read the newest open jobs that pass the filters.
+        Input: session, filters, prefer_family (family listed first), exclude (job id to leave out),
+        limit (most jobs).
+        Output: a list of rows.
+        """
         query = select(Job.job_id, Job.title, Job.company_key, Job.family,
                        func.substr(Job.description, 1, DESCRIPTION_CHARS).label("text")
                        ).where(Job.is_active.is_(True))
@@ -85,6 +101,10 @@ class MockRecommender:
         return session.execute(query.order_by(*order).limit(limit)).all()
 
     def _score(self, rows, skills, family, words):
+        """Usage: Score the jobs for a CV.
+        Input: rows (from _candidates), skills and words (of the CV), family (of the CV).
+        Output: a list of (score, row, shared skills, same family), best first.
+        """
         scored = []
         for row in rows:
             job_skills = find_skills(f"{row.title}\n{row.text}")
@@ -99,6 +119,11 @@ class MockRecommender:
         return scored
 
     def _diversify(self, scored, k, stats=None):
+        """Usage: Pick the best jobs with a limit per company, and write a reason for each.
+        Input: scored (from _score), k (number of jobs), stats (dict that receives the number of
+        skipped jobs).
+        Output: a list of Recommendation.
+        """
         items, per_company = [], Counter()
         for score, row, matched, same_family in scored:
             if per_company[row.company_key] >= MAX_PER_COMPANY:
@@ -118,6 +143,10 @@ class MockRecommender:
         return items
 
     def recommend(self, cv_text, filters: Filters, k=20, progress: Progress | None = None):
+        """Usage: Recommend jobs for a CV.
+        Input: cv_text, filters, k (number of jobs), progress (reports the steps).
+        Output: a RecommendResult.
+        """
         progress = progress or NullProgress()
         with progress.step("family") as s:
             family, s["facts"] = explain_family(cv_text)
@@ -157,6 +186,10 @@ class MockRecommender:
         return RecommendResult(family, items, sorted(skills))
 
     def similar(self, job_id, k=6):
+        """Usage: Find jobs similar to one job.
+        Input: job_id, k (number of jobs).
+        Output: a list of Recommendation, empty if the job does not exist.
+        """
         with self.session_factory() as session:
             job = session.get(Job, job_id)
             if job is None:

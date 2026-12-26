@@ -1,12 +1,8 @@
-"""Blind pooled judging set: a stratified sample of test CVs, and the union of each system's top 5 for them.
-
-    python -m recommender.hybrid.judge_pool OUT_DIR SYSTEM [SYSTEM ...]    (e.g. data/models/judge current_final ...)
-
-Writes OUT_DIR/batch_<k>.md (what judges read: no system names, jobs shuffled) and OUT_DIR/pool.json
-(which systems put each job at which rank; judges never see it). Re-running with more systems adds only
-the new (CV, job) pairs to OUT_DIR/extra_<k>.md, so earlier judgments stay valid.
-The judging rubric is written to OUT_DIR/RUBRIC.md. Judgments go in OUT_DIR/labels_<batch>_<judge>.jsonl and
-are scored by judge_score.py."""
+"""Prepare the files for judging recommendations by hand or by a language model: 40 test CVs with
+the top 5 jobs of each system, mixed and without system names. Run it with `python -m
+recommender.hybrid.judge_pool OUT_DIR SYSTEM ...`. Running it again with more systems only adds the
+new pairs.
+"""
 import json
 import os
 import sys
@@ -17,9 +13,10 @@ import pandas as pd
 from recommender.hybrid.data import job_descriptions, load_cvs, load_jobs, split_cvs
 from recommender.hybrid.text import strip_boilerplate
 
-N_CVS, TOP, PER_BATCH, SEED = 40, 5, 5, 7
-CV_CHARS, JOB_CHARS = 2500, 900
+N_CVS, TOP, PER_BATCH, SEED = 40, 5, 5, 7  # test CVs, jobs per system, CVs per file, random seed
+CV_CHARS, JOB_CHARS = 2500, 900  # longest CV and job text shown, in characters
 
+# instructions for the judges, saved as RUBRIC.md
 RUBRIC = '''# Relevance judging rubric: CV → job posting
 
 You are an experienced recruiter. Each batch file has several CVs. Each CV is followed by the job postings a job-recommendation system might show to that candidate. The jobs come in random order. You do not know which system proposed which job, and you must not try to find out.
@@ -57,18 +54,19 @@ Write a JSON Lines file at the path given in your task. Each line is one object 
 Cover every pair in the batch, exactly once. When you have finished, count the lines and check that the count equals the number of pairs given in the batch file's first line.
 '''
 
-out_dir, systems = sys.argv[1], sys.argv[2:]
+out_dir, systems = sys.argv[1], sys.argv[2:]  # output folder and system names from the command line
 os.makedirs(out_dir, exist_ok=True)
-pool_file = os.path.join(out_dir, "pool.json")
+pool_file = os.path.join(out_dir, "pool.json")  # file that remembers which system found which job
 open(os.path.join(out_dir, "RUBRIC.md"), "w", encoding="utf-8").write(RUBRIC)
+# content of that file from an earlier run, or None
 old = json.load(open(pool_file, encoding="utf-8")) if os.path.exists(pool_file) else None
 
-_, test = split_cvs(load_cvs())
+_, test = split_cvs(load_cvs())  # test CVs
 if old:
     rows = [int(np.flatnonzero(test.cv_id.to_numpy() == c)[0]) for c in old["cv_ids"]]
 else:
     # Stratified: Enhancv CVs spread over families, plus HireItPeople CVs in proportion (about 1 in 5).
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(SEED)  # random generator that mixes the jobs
     order = rng.permutation(len(test))
     picked, seen = [], {}
     n_hip = round(N_CVS * (test.site != "enhancv").mean())
@@ -77,11 +75,11 @@ else:
             picked.append(int(i)); seen[test.family[i]] = seen.get(test.family[i], 0) + 1
     picked += [int(i) for i in order if test.site[i] != "enhancv"][:n_hip]
     rows = picked
-cv_ids = [str(test.cv_id[i]) for i in rows]
+cv_ids = [str(test.cv_id[i]) for i in rows]  # ids of the chosen CVs
 
-recs = {s: np.load(f"data/models/compare/{s}.npz")["recs"] for s in systems}
-pool = old["pool"] if old else {}
-new_pairs = {}
+recs = {s: np.load(f"data/models/compare/{s}.npz")["recs"] for s in systems}  # system -> its jobs for every test CV
+pool = old["pool"] if old else {}  # "CV id and job row" -> rank given by each system
+new_pairs = {}  # CV id -> jobs that are not judged yet
 for cv_row, cv_id in zip(rows, cv_ids):
     for s, r in recs.items():
         for rank, j in enumerate(r[cv_row][:TOP], 1):
@@ -91,21 +89,26 @@ for cv_row, cv_id in zip(rows, cv_ids):
                 new_pairs.setdefault(cv_id, []).append(int(j))
             pool[key][s] = rank
 
+# job fields shown to the judges
 jobs = load_jobs(["job_id", "title", "company_name", "location_raw", "employment_type"])
-wanted = sorted({j for js in new_pairs.values() for j in js})
-desc = job_descriptions(wanted)
+wanted = sorted({j for js in new_pairs.values() for j in js})  # jobs whose description is needed
+desc = job_descriptions(wanted)  # job row -> description
 
 def job_block(j, n):
+    """Usage: Write one job for the judges.
+    Input: j (job row), n (number shown).
+    Output: the text.
+    """
     d = " ".join(strip_boilerplate(desc[j]).split())[:JOB_CHARS]
     row = jobs.iloc[j]
     return (f"### Job {n} (job_key: {row.job_id})\n**Title:** {row.title}  \n**Company:** {row.company_name}  \n"
             f"**Location:** {row.location_raw} | **Type:** {row.employment_type or 'not stated'}\n\n{d}\n")
 
-prefix = "extra" if old else "batch"
-k0 = len([f for f in os.listdir(out_dir) if f.startswith(prefix)])
-groups = [cv_ids[i:i + PER_BATCH] for i in range(0, len(cv_ids), PER_BATCH)]
-rng = np.random.default_rng(SEED + 1)
-written = []
+prefix = "extra" if old else "batch"  # start of the file names, "extra" for a later run
+k0 = len([f for f in os.listdir(out_dir) if f.startswith(prefix)])  # number of files already written
+groups = [cv_ids[i:i + PER_BATCH] for i in range(0, len(cv_ids), PER_BATCH)]  # CVs of each file
+rng = np.random.default_rng(SEED + 1)  # random generator that mixes the jobs
+written = []  # files written, with their number of pairs
 for k, group in enumerate(groups, k0 + 1):
     parts, n_pairs = [], 0
     for cv_id in group:

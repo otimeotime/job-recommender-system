@@ -1,26 +1,7 @@
 #!/usr/bin/env python3
-"""Hand rating of recommendations: the evaluation that checks real fit, not just the field label.
-
-1. Make a sheet: for a few test CVs, the top 10 jobs of two systems (TF-IDF alone and the final model)
-   are pooled, shuffled and shown without saying which system found them, so the rater is not biased.
-
-       python -m recommender.hybrid.rating_sheet make --cvs 10
-
-   Writes data/models/rating/sheet.csv (open in Excel) and key.csv (which system ranked which job; don't open
-   it while rating). Each CV has at most 20 jobs, usually fewer because the systems overlap.
-
-2. Rate: fill the `rating` column for every row. 0 = not relevant, 1 = partly relevant (right field,
-   wrong level or specialty), 2 = a good fit someone with this CV could apply to. A second person can fill
-   `rating_2` on some or all rows without looking at `rating`.
-
-3. Score:
-
-       python -m recommender.hybrid.rating_sheet score
-
-   Prints P@10 (rating 1 or 2), strict P@10 (rating 2), nDCG@10 per system, the paired difference between
-   the two systems, and agreement between the raters (weighted Cohen's kappa) if `rating_2` is filled.
-
-The sheets hold CV text, so they stay under data/, which is not in git.
+"""Rate recommendations by hand. `python -m recommender.hybrid.rating_sheet make --cvs 10` writes
+sheet.csv with the jobs of TF-IDF and the final word model, mixed and without system names. Fill the
+rating column (0 = no, 1 = partly, 2 = good fit), then run the same command with `score`.
 """
 import argparse
 
@@ -33,11 +14,15 @@ from recommender.hybrid.experiments import run
 from recommender.hybrid.recommend import load_model
 from recommender.hybrid.text import strip_boilerplate
 
-FOLDER = MODELS / "rating"
+FOLDER = MODELS / "rating"  # folder of the sheet; it holds CV text, so it is not in git
 SYSTEMS = {"A": {"tfidf": 1}}  # "B" is the final model, added from the saved weights
 
 
 def make(n_cvs, seed=0):
+    """Usage: Write the sheet, and key.csv with the system of each job.
+    Input: n_cvs (number of CVs), seed.
+    Output: none.
+    """
     model = load_model()
     _, test = split_cvs(load_cvs())
     # One CV per field first, so the sample is not almost all Software & IT.
@@ -69,6 +54,11 @@ def make(n_cvs, seed=0):
 
 
 def score():
+    """Usage: Print the scores of both systems, and the agreement of two raters if rating_2 is
+    filled.
+    Input: none.
+    Output: none.
+    """
     sheet = pd.read_csv(FOLDER / "sheet.csv", encoding="utf-8-sig")
     key = pd.read_csv(FOLDER / "key.csv")
     rated = sheet[pd.to_numeric(sheet.rating, errors="coerce").notna()].copy()
@@ -99,6 +89,7 @@ def score():
 
 
 def main():
+    """Usage: Run the step given on the command line. Input: none. Output: none."""
     parser = argparse.ArgumentParser(description="Hand rating of recommendations")
     parser.add_argument("step", choices=["make", "score"])
     parser.add_argument("--cvs", type=int, default=10)

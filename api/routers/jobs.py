@@ -1,4 +1,5 @@
-"""Job search and job detail."""
+"""Addresses for searching jobs, opening one job and finding similar jobs.
+"""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -7,14 +8,18 @@ from api.db import Job, get_session
 from api.recommender import Recommender, get_recommender
 from api.schemas import JobDetail, JobPage, JobSummary, ScoredJob, SimilarResponse
 
-router = APIRouter(prefix="/jobs", tags=["jobs"])
+router = APIRouter(prefix="/jobs", tags=["jobs"])  # group of addresses under /api/jobs
 
+# sort option -> columns to sort by
 SORTS = {"newest": (Job.posted_at.desc(), Job.job_id), "salary": (Job.salary_max_year.desc(), Job.job_id),
          "title": (Job.title, Job.job_id)}
 
 
 def load_jobs(session, job_ids):
-    """Jobs by id, in the given order; ids not found are skipped."""
+    """Usage: Read jobs by id.
+    Input: session, job_ids.
+    Output: the jobs in the same order; missing ids are skipped.
+    """
     if not job_ids:
         return []
     by_id = {j.job_id: j for j in session.scalars(select(Job).where(Job.job_id.in_(job_ids)))}
@@ -34,6 +39,11 @@ def search_jobs(
     page_size: int = Query(20, ge=1, le=100),
     session: Session = Depends(get_session),
 ):
+    """Usage: Search the open jobs.
+    Input: q (words in the title or company), family, country, workplace_type, employment_type,
+    min_salary, sort, page, page_size, session.
+    Output: a JobPage.
+    """
     query = select(Job).where(Job.is_active.is_(True))
     if q and q.strip():
         for word in q.split()[:5]:
@@ -55,6 +65,10 @@ def search_jobs(
 
 @router.get("/{job_id}", response_model=JobDetail)
 def get_job(job_id: str, session: Session = Depends(get_session)):
+    """Usage: Read one job.
+    Input: job_id, session.
+    Output: a JobDetail; raises HTTPException if it does not exist.
+    """
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "Không tìm thấy công việc")
@@ -64,6 +78,10 @@ def get_job(job_id: str, session: Session = Depends(get_session)):
 @router.get("/{job_id}/similar", response_model=SimilarResponse)
 def similar_jobs(job_id: str, k: int = Query(6, ge=1, le=20), session: Session = Depends(get_session),
                  recommender: Recommender = Depends(get_recommender)):
+    """Usage: Find jobs similar to one job.
+    Input: job_id, k (number of jobs), session, recommender.
+    Output: a SimilarResponse; raises HTTPException if the job does not exist.
+    """
     if session.get(Job, job_id) is None:
         raise HTTPException(404, "Không tìm thấy công việc")
     recs = recommender.similar(job_id, k)

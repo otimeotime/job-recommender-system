@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Version 1 of the recommender: compare a CV with every job using TF-IDF and cosine similarity. Run
-`python -m recommender.tfidf` once to build the index in data/model/tfidf/. The website then loads
-the index and calls Recommender.recommend().
+`python -m recommender.tfidf` once to build the index in data/model/tfidf/. Then load it with
+Recommender.load() and call recommend().
 """
 import json
 import re
@@ -22,7 +22,7 @@ from pipeline.text import clean_text
 
 JOBS_FILE = Path("data/preprocessed/jobs/08_final/jobs.parquet")  # final job table, the input
 MODEL_DIR = Path("data/model/tfidf")  # folder of the saved index
-SNIPPET_CHARS = 600  # characters of the description shown on the website
+SNIPPET_CHARS = 600  # characters of the description kept with each job
 BATCH_ROWS = 5000  # jobs read at a time, to save memory
 
 VECTORIZER_SETTINGS = dict(  # settings of the TF-IDF model
@@ -36,7 +36,7 @@ VECTORIZER_SETTINGS = dict(  # settings of the TF-IDF model
 )
 
 TOKEN_RE = re.compile(r"\[(?:EMAIL|PHONE|URL)\]")  # finds [EMAIL], [PHONE] and [URL]
-META_COLUMNS = [  # job columns kept for the website
+META_COLUMNS = [  # job columns kept to show the results
     "job_id", "title", "company_name", "company_key", "location_raw", "country",
     "workplace_type", "employment_type", "family", "salary_min_year", "salary_max_year",
     "salary_currency", "posted_at", "url"]

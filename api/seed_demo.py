@@ -1,10 +1,6 @@
-"""Fill the web database with made-up jobs, so the web can be built without the real data.
-
-Every job has source "demo" and a fictional company; the web shows a "demo data" banner while
-any are present. Load the real jobs with api/load_jobs.py, which removes the demo rows.
-
-    python -m api.seed_demo            # 800 jobs
-    python -m api.seed_demo --n 2000
+"""Fill the web database with made-up jobs, so the website can run without the real data.
+Run it with `python -m api.seed_demo`. The website shows a banner while demo jobs are present, and
+api/load_jobs.py removes them.
 """
 import argparse
 import random
@@ -56,19 +52,27 @@ FAMILIES = {
                              ["leadership", "strategy", "financial modeling", "communication skills"]),
     "Science & Research": (["Research Scientist", "Lab Technician", "Biostatistician"], ["statistics", "Python", "MATLAB"]),
 }
+# made-up company names
 COMPANIES = ["Northwind Labs", "Bluepeak Analytics", "Cedar & Co", "Orbitly", "Lumen Health", "Quartzline",
              "Harbor Logistics", "Pinecrest Foods", "Vantage Robotics", "Meridian Finance", "Atlas Learning",
              "Brightpath Retail", "Silverfin AI", "Copperleaf Energy", "Redwood Legal", "Nimbus Cloud",
              "Kestrel Aerospace", "Juniper Care", "Tidewater Construction", "Polaris Media"]
+# (country, region, location text) of the jobs
 PLACES = [("US", "CA", "San Francisco, CA"), ("US", "NY", "New York, NY"), ("US", "TX", "Austin, TX"),
           ("US", "WA", "Seattle, WA"), ("CA", "ON", "Toronto, ON"), ("GB", "", "London, United Kingdom"),
           ("DE", "", "Berlin, Germany"), ("SG", "", "Singapore"), ("VN", "", "Ho Chi Minh City, Vietnam"),
           ("AU", "NSW", "Sydney, NSW"), ("", "", "Remote")]
+# country -> currency of its salaries
 CURRENCY = {"US": "USD", "CA": "CAD", "GB": "GBP", "DE": "EUR", "SG": "SGD", "AU": "AUD"}
+# words put before a title; "" is listed twice to be more common
 LEVELS = ["", "", "Senior ", "Junior ", "Lead ", "Staff "]
 
 
 def make_job(i, rng, now):
+    """Usage: Make one demo job.
+    Input: i (number of the job), rng (random generator), now (current time).
+    Output: a Job.
+    """
     family = rng.choice(list(FAMILIES)) if rng.random() > 0.04 else ""
     titles, skills = FAMILIES[family or "Administrative & Office"]
     title = rng.choice(LEVELS) + rng.choice(titles)
@@ -105,6 +109,10 @@ def make_job(i, rng, now):
 
 
 def main(argv=None):
+    """Usage: Replace the demo jobs in the database.
+    Input: argv (command line words, default the real ones).
+    Output: none.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--n", type=int, default=800)
     parser.add_argument("--seed", type=int, default=42)

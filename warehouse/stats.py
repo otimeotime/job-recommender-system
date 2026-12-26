@@ -1,4 +1,4 @@
-"""Queries used by the Statistics page. Each function asks the data warehouse one question and
+"""Statistics about the jobs. Each function asks the data warehouse one question and
 returns a table.
 """
 import pandas as pd

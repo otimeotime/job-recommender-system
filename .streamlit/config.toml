@@ -1,5 +1,0 @@
-[browser]
-gatherUsageStats = false
-
-[server]
-maxUploadSize = 10   # MB, the same limit as recommender/cv_parser.py

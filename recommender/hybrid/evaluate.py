@@ -1,28 +1,6 @@
-"""Checking recommendations against the CV labels.
-
-Two automatic measures, both averaged over CVs:
-
-  family P@10  share of the top 10 jobs in the same field as the CV (the planned measure). Jobs with
-               no family label count neither as a match nor as a miss.
-  role P@10    share of the top 10 jobs whose title contains every word of the CV's target title
-               ("QA Analyst" -> jobs titled "Senior QA Analyst", "QA Analyst II"). Stricter than the
-               family; only for Enhancv CVs, whose title is the role the CV was written for.
-
-Both are compared with what 10 random jobs would score. The CV text given to the model is
-text_title_hidden, so the model cannot read the target title (step C5).
-
-Fuller measures, used for the final report (Judge.details, see report.py):
-
-  nDCG@10      graded relevance: 2 = right role, 1 = right field only, 0 = neither; rewards putting
-               the best jobs first, not just having them somewhere in the 10
-  MRR          1 / rank of the first job in the right field (1.0 = the very first job is right)
-  level match  share of the top 10 at the CV's seniority (intern, junior, senior, lead, executive),
-               for CVs whose title states one ("Senior Accountant", "Marketing Director")
-  skill cover  share of the CV's listed skills (Enhancv) that the recommended job descriptions mention
-  coverage     share of all jobs recommended to at least one CV, and distinct companies per top 10
-
-Every mean comes with a 95% bootstrap interval over CVs, and two models are compared with a paired
-bootstrap on the same CVs (report.py).
+"""The measures used to test the models against the labels of the CVs. Family P@10, role P@10,
+nDCG@10, MRR, level match and skill cover are computed for each CV; bootstrap() and
+paired_difference() add 95% intervals. The CV text given to a model never contains the target title.
 """
 import json
 import re
@@ -34,21 +12,36 @@ from recommender.hybrid.text import LEVELS, TOKEN_PATTERN, content_words, level
 
 
 def skill_rule(skill):
+    """Usage: Make a pattern that finds a skill as a whole word.
+    Input: skill.
+    Output: the pattern.
+    """
     return re.compile(r"(?<![\w+#])" + re.escape(skill.strip()) + r"(?![\w+#])", re.I)
 
 
 class Judge:
+    """Compares recommended jobs with the labels of the CVs."""
+
     def __init__(self, jobs):
-        self.family = jobs.family.to_numpy()
+        """Usage: Prepare the labels and titles of all jobs.
+        Input: jobs.
+        Output: none.
+        """
+        self.family = jobs.family.to_numpy()  # family of each job, "" if not labelled
         labelled = self.family[self.family != ""]
+        # family -> its share of the labelled jobs
         self.family_share = {f: n / len(labelled) for f, n in zip(*np.unique(labelled, return_counts=True))}
+        # turns titles into words
         self.titles = CountVectorizer(token_pattern=TOKEN_PATTERN, stop_words="english", binary=True)
-        self.T = self.titles.fit_transform(jobs.title).tocsc()
-        self.levels = np.array([level(t) for t in jobs.title])
-        self.companies = jobs.company_key.to_numpy()
+        self.T = self.titles.fit_transform(jobs.title).tocsc()  # words of each job title, one row per job
+        self.levels = np.array([level(t) for t in jobs.title])  # seniority of each job title
+        self.companies = jobs.company_key.to_numpy()  # company of each job
 
     def role_jobs(self, cv_title):
-        """Indices of the jobs whose title contains every word of the CV title (empty if a word never appears)."""
+        """Usage: Find the jobs whose title has every word of the CV title.
+        Input: cv_title.
+        Output: their row numbers.
+        """
         words = list(dict.fromkeys(content_words(cv_title)))
         vocab = self.titles.vocabulary_
         if not words or any(w not in vocab for w in words):
@@ -57,21 +50,38 @@ class Judge:
         return np.flatnonzero(hits == len(words))
 
     def family_precision(self, picked, cv_family):
+        """Usage: Compute the share of jobs in the family of the CV. Jobs without a family are not
+        counted.
+        Input: picked (job rows), cv_family.
+        Output: the share, 0 to 1.
+        """
         labels = self.family[picked]
         labels = labels[labels != ""]
         return float(np.mean(labels == cv_family)) if len(labels) else 0.0
 
     def prepare(self, cvs):
-        """Per-CV facts the measures need, computed once per CV set."""
+        """Usage: Collect the family and the matching jobs of each CV. Only Enhancv CVs have a
+        target title.
+        Input: cvs.
+        Output: a dict of lists.
+        """
         roles = [self.role_jobs(t) if s == "enhancv" else None for t, s in zip(cvs.title, cvs.site)]
         return {"family": cvs.family.to_numpy(), "roles": roles}
 
     def score(self, recommendations, facts):
+        """Usage: Compute the mean family P@10 and role P@10.
+        Input: recommendations (jobs per CV), facts (from prepare).
+        Output: a dict.
+        """
         fam = [self.family_precision(p, f) for p, f in zip(recommendations, facts["family"])]
         role = [np.isin(p, r).mean() for p, r in zip(recommendations, facts["roles"]) if r is not None]
         return {"family_p10": _mean(fam), "role_p10": _mean(role)}
 
     def per_family(self, recommendations, facts):
+        """Usage: Compute family P@10 for each CV family.
+        Input: recommendations, facts.
+        Output: a dict of family -> results.
+        """
         out = {}
         for f in np.unique(facts["family"]):
             rows = [p for p, g in zip(recommendations, facts["family"]) if g == f]
@@ -80,14 +90,20 @@ class Judge:
         return out
 
     def random_baseline(self, facts):
-        """Expected scores of 10 random jobs, worked out exactly rather than sampled."""
+        """Usage: Compute the expected scores of 10 random jobs.
+        Input: facts.
+        Output: a dict.
+        """
         n_jobs = len(self.family)
         fam = [self.family_share[f] for f in facts["family"]]
         role = [len(r) / n_jobs for r in facts["roles"] if r is not None]
         return {"family_p10": _mean(fam), "role_p10": _mean(role)}
 
     def majority_baseline(self, facts):
-        """Always recommending the most common CV field: family P@10 is that field's share of CVs."""
+        """Usage: Compute the score of always recommending the most common CV family.
+        Input: facts.
+        Output: a dict.
+        """
         values, counts = np.unique(facts["family"], return_counts=True)
         return {"family_p10": round(float(counts.max() / counts.sum()), 4), "field": str(values[counts.argmax()])}
 
@@ -95,8 +111,12 @@ class Judge:
     # Fuller measures for the final report.
 
     def details(self, recommendations, facts, job_text=None):
-        """Per-CV values of every measure (NaN where a measure does not apply to that CV).
-        job_text maps a job index to its description; it is needed for skill cover only."""
+        """Usage: Compute every measure for each CV. For nDCG, a job of the right role counts 2 and
+        a job of the right family counts 1.
+        Input: recommendations, facts (from prepare_details), job_text (row -> description, only for
+        skill cover).
+        Output: a dict of measure -> values, NaN if a measure does not apply to a CV.
+        """
         out = {k: [] for k in ("family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover")}
         discount = 1 / np.log2(np.arange(2, 12))
         for i, picked in enumerate(recommendations):
@@ -124,13 +144,20 @@ class Judge:
         return {k: np.array(v, dtype=float) for k, v in out.items()}
 
     def coverage(self, recommendations):
+        """Usage: Measure how varied the recommendations are.
+        Input: recommendations.
+        Output: the share of all jobs that were recommended, and the companies per CV.
+        """
         jobs = np.concatenate(recommendations)
         companies = [len(set(self.companies[p])) for p in recommendations]
         return {"jobs_recommended_share": round(len(np.unique(jobs)) / len(self.family), 4),
                 "distinct_companies_per_cv": round(float(np.mean(companies)), 2)}
 
     def random_details(self, facts, sample_texts):
-        """Expected level match and skill cover of random jobs (the other measures: random_baseline)."""
+        """Usage: Compute the expected level match and skill cover of random jobs.
+        Input: facts, sample_texts (descriptions of random jobs).
+        Output: a dict.
+        """
         level_share = {name: np.mean(self.levels == name) for name, _ in LEVELS}
         lv = [level_share[l] for l in facts["levels"] if l]
         sk = [np.mean([np.mean([bool(skill_rule(k).search(t)) for k in skills]) for t in sample_texts])
@@ -139,7 +166,11 @@ class Judge:
 
 
 def prepare_details(judge, cvs):
-    """judge.prepare() plus the CV level and skills that the fuller measures need."""
+    """Usage: Collect everything details() needs: prepare(), the seniority and the skills of each
+    CV.
+    Input: judge, cvs.
+    Output: a dict of lists.
+    """
     facts = judge.prepare(cvs)
     facts["levels"] = [level(t) if s == "enhancv" else "" for t, s in zip(cvs.title, cvs.site)]
     facts["skills"] = [[k for k in json.loads(x) if k.strip()] if x else [] for x in cvs.skills]
@@ -147,7 +178,10 @@ def prepare_details(judge, cvs):
 
 
 def bootstrap(values, n=2000, seed=0):
-    """Mean and 95% interval over CVs, ignoring NaN."""
+    """Usage: Compute a mean and its 95% interval over the CVs.
+    Input: values (one per CV, NaN is skipped), n (number of samples), seed.
+    Output: a dict.
+    """
     values = values[~np.isnan(values)]
     if not len(values):
         return {"mean": None, "low": None, "high": None, "cvs": 0}
@@ -157,7 +191,10 @@ def bootstrap(values, n=2000, seed=0):
 
 
 def paired_difference(a, b, n=2000, seed=0):
-    """Mean of a - b over the same CVs, its 95% interval, and a two-sided bootstrap p-value."""
+    """Usage: Compare two systems on the same CVs.
+    Input: a and b (values per CV), n (number of samples), seed.
+    Output: a dict with the mean of a - b, its 95% interval and the p-value.
+    """
     keep = ~(np.isnan(a) | np.isnan(b))
     diff = a[keep] - b[keep]
     means = np.random.default_rng(seed).choice(diff, (n, len(diff))).mean(axis=1)
@@ -167,4 +204,8 @@ def paired_difference(a, b, n=2000, seed=0):
 
 
 def _mean(values):
+    """Usage: Compute a rounded mean.
+    Input: values.
+    Output: the mean, 0 if there are no values.
+    """
     return round(float(np.mean(values)), 4) if len(values) else 0.0

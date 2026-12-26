@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
-"""Recommend jobs for one CV with the saved model (made by experiments.py, then improve.py).
-
-    python -m recommender.hybrid.recommend path/to/cv.pdf  # or a .txt file
-    python -m recommender.hybrid.recommend path/to/cv.txt -k 20
-    python -m recommender.hybrid.recommend cv.pdf --country VN SG --workplace remote hybrid --employment internship
-
-From code (for example the web app):
-
-    from recommender.hybrid.recommend import load_model
-    model = load_model()                  # 10-20 s and about 1.5 GB; load once, reuse for every CV
-    table = model.recommend(cv_text, k=10, countries=["VN"])   # raises CVError for an unusable CV
+"""Recommend jobs for one CV with the saved word model.
+Run it with `python -m recommender.hybrid.recommend my_cv.pdf`; -k, --country, --workplace and
+--employment are optional. From code, call load_model() once and then model.recommend(text).
 """
 import argparse
 import sys
@@ -20,10 +12,14 @@ import pandas as pd
 from recommender.hybrid.data import JOB_COLUMNS, MODELS, load_jobs
 from recommender.hybrid.recommender import WEAK_SCORE, CVError, Recommender
 
-MODEL_FILE = MODELS / "recommender.joblib"
+MODEL_FILE = MODELS / "recommender.joblib"  # saved word model
 
 
 def load_model(path=MODEL_FILE):
+    """Usage: Load the saved model (10-20 seconds, 1.5 GB of memory).
+    Input: path.
+    Output: a Recommender.
+    """
     model = Recommender.load(path)
     missing = [c for c in JOB_COLUMNS if c not in model.jobs]
     if missing:  # models saved before these columns were added to JOB_COLUMNS
@@ -34,6 +30,10 @@ def load_model(path=MODEL_FILE):
 
 
 def read_cv(path):
+    """Usage: Read the text of a CV file.
+    Input: path (PDF or text file).
+    Output: the text.
+    """
     path = Path(path)
     if path.suffix.lower() == ".pdf":
         import pdfplumber
@@ -43,6 +43,10 @@ def read_cv(path):
 
 
 def main():
+    """Usage: Print the best jobs for a CV.
+    Input: none (reads the command line).
+    Output: none.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("cv", help="CV file, .pdf or .txt")
     parser.add_argument("-k", type=int, default=10, help="number of jobs (default 10)")

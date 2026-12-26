@@ -112,7 +112,7 @@ def sqlite_engine(path):
     Input: path (the database file).
     Output: a database engine.
     """
-    # NullPool closes the file after each use, so a rebuild can replace it while the website runs
+    # NullPool closes the file after each use, so a rebuild can replace it while it is being read
     return create_engine(f"sqlite:///{Path(path).as_posix()}", poolclass=NullPool).execution_options(
         schema_translate_map={SCHEMA: None})
 

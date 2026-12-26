@@ -120,7 +120,7 @@ def read_bytes(source):
     elif isinstance(source, (bytes, bytearray)):
         data = bytes(source)
     else:
-        data = source.read()          # Streamlit's UploadedFile and other file-like objects
+        data = source.read()          # an open file or another file-like object
     if len(data) > MAX_BYTES:
         raise CVParseError(f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
     if b"%PDF-" not in data[:1024]:

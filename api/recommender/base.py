@@ -1,32 +1,6 @@
-"""The contract between the web app and the recommendation model.
-
-The web only talks to a Recommender. Today that is MockRecommender (api/recommender/mock.py);
-the real model implements the same class shape and is switched on with one setting:
-
-    RECOMMENDER=model.recommender:RealRecommender     (in .env)
-
-What a recommender must provide:
-- `name` and `version`: shown in the web and saved with each result and feedback, so results
-  from the mock and from each model version can be told apart.
-- `__init__(self, session_factory)`: receives a SQLAlchemy sessionmaker for the web database.
-  A model that keeps its own index may ignore it.
-- `recommend(cv_text, filters, k)`: the CV text has already been cleaned and stripped of
-  emails, phone numbers and links. Return at most k jobs, best first. Every returned job_id
-  must exist in the jobs table with is_active true and must satisfy the filters (a filter left
-  as None means "any value").
-- `similar(job_id, k)`: jobs similar to one job, for the job detail page.
-
-The model returns only ids, scores and short reasons. The web loads everything else (title,
-company, description...) from the database itself.
-
-Optional, for the live pipeline diagram on the recommendation page:
-- `stages`: list of (id, label) or (id, label, hint) for the model's own steps, in order;
-  hint is one sentence on what the step does, shown when hovering the node.
-- `recommend(..., progress=None)`: when given, wrap each step in `with progress.step(id) as s:`
-  and set `s["detail"]` to a short result ("12 kỹ năng", "3,000 ứng viên") and, optionally,
-  `s["facts"]` to a list of (label, value) pairs: the full result, shown on hover. The web streams
-  each step's start, end, duration and detail to the browser as it happens.
-A model without `stages` still works: the diagram then shows it as a single "Mô hình" node.
+"""What a recommendation model must offer to the web app. A model is a class with the methods of
+Recommender below; it is chosen with `RECOMMENDER=package.module:ClassName` in the .env file. The
+model returns only job ids, scores and reasons, and the web app reads the rest from its database.
 """
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -35,47 +9,76 @@ from typing import Protocol
 
 @dataclass
 class Filters:
-    country: str | None = None          # ISO code, e.g. "US"
-    workplace_type: str | None = None   # remote | hybrid | onsite | unknown
-    employment_type: str | None = None  # full_time | part_time | contract | internship | ...
+    """Filters chosen by the user; None means any value."""
+
+    country: str | None = None          # two-letter country code, e.g. "US"
+    workplace_type: str | None = None   # remote, hybrid, onsite or unknown
+    employment_type: str | None = None  # full_time, part_time, contract, internship, ...
     family: str | None = None           # one of the 19 job families
     min_salary: float | None = None     # yearly, in the job's own currency
 
     def as_dict(self):
+        """Usage: List the filters that are set. Input: none. Output: a dict of filter -> value."""
         return {k: v for k, v in asdict(self).items() if v not in (None, "")}
 
 
 @dataclass
 class Recommendation:
-    job_id: str
+    """One recommended job."""
+
+    job_id: str                                         # id of the job in the jobs table
     score: float                                        # 0 to 1, higher is better
-    matched_skills: list[str] = field(default_factory=list)
+    matched_skills: list[str] = field(default_factory=list)  # skills in both the CV and the job
     reason: str = ""                                    # one short sentence for the user
 
 
 @dataclass
 class RecommendResult:
-    predicted_family: str | None                        # the CV's field as the model sees it
-    items: list[Recommendation]
+    """The answer of a model for one CV."""
+
+    predicted_family: str | None                        # job family of the CV as the model sees it
+    items: list[Recommendation]                         # recommended jobs, best first
     cv_skills: list[str] = field(default_factory=list)  # skills the model found in the CV
 
 
 class Progress(Protocol):
-    def step(self, step_id: str): ...  # context manager yielding a dict; set its "detail" (and "facts")
+    """Reports the steps of a model to the website."""
+
+    def step(self, step_id: str):
+        """Usage: Report one step, used as `with progress.step(id) as s`.
+        Input: step_id.
+        Output: gives a dict; the step writes its result in "detail" and "facts".
+        """
+        ...
 
 
 class NullProgress:
-    """Used when nobody is watching: steps run, nothing is reported."""
+    """Used when nobody watches the steps: nothing is reported."""
 
     @contextmanager
     def step(self, step_id):
+        """Usage: Run a step without reporting it. Input: step_id. Output: yields an empty dict."""
         yield {}
 
 
 class Recommender(Protocol):
-    name: str
-    version: str
+    """The methods every model must have."""
 
-    def recommend(self, cv_text: str, filters: Filters, k: int = 20) -> RecommendResult: ...
+    # A model may also have `stages`, a list of (id, name, explanation) for its own steps.
+    # recommend() then also takes `progress`, to report them.
+    name: str     # name shown on the website
+    version: str  # saved with each result and vote, to compare models later
 
-    def similar(self, job_id: str, k: int = 6) -> list[Recommendation]: ...
+    def recommend(self, cv_text: str, filters: Filters, k: int = 20) -> RecommendResult:
+        """Usage: Recommend jobs for a CV.
+        Input: cv_text (clean text without contact details), filters, k (most jobs to return).
+        Output: a RecommendResult; its jobs must be open, exist in the jobs table and pass the filters.
+        """
+        ...
+
+    def similar(self, job_id: str, k: int = 6) -> list[Recommendation]:
+        """Usage: Find jobs similar to one job.
+        Input: job_id, k (most jobs to return).
+        Output: a list of Recommendation, best first.
+        """
+        ...

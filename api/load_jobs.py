@@ -1,11 +1,6 @@
-"""Load the team's final job table into the web database (replaces any demo jobs).
-
-    python -m api.load_jobs                                            # default path below
-    python -m api.load_jobs data/preprocessed/jobs/08_final/jobs_sample.csv
-
-Reads jobs.parquet (or the 1,000-row jobs_sample.csv) from preprocessing stage J7, keeps the
-columns the web uses, and upserts in batches, so it can be rerun after new data is processed.
-Needs pandas and pyarrow (both in requirements.txt).
+"""Load the final job table into the web database and rebuild the data warehouse.
+Run it with `python -m api.load_jobs`; it adds new jobs, updates existing ones and removes the demo
+jobs. Another file, such as jobs_sample.csv, can be given after the command.
 """
 import argparse
 import json
@@ -18,20 +13,28 @@ from sqlalchemy import delete, insert
 from api import dw
 from api.db import Job, SessionLocal, init_db
 
-DEFAULT = Path("data/preprocessed/jobs/08_final/jobs.parquet")
+DEFAULT = Path("data/preprocessed/jobs/08_final/jobs.parquet")  # final job table, the input
+# text columns, saved as "" when empty
 TEXT = ["source", "company_key", "company_name", "title", "description", "family", "department_raw",
         "location_raw", "country", "region", "workplace_type", "employment_type", "salary_currency", "url"]
-BATCH = 5000
+BATCH = 5000  # jobs saved at a time
 
 
 def value(v):
-    """pandas missing values (NaN, NaT, None) become None."""
+    """Usage: Turn the empty values of pandas into None.
+    Input: v (any value).
+    Output: the value, or None if it is empty.
+    """
     if v is None or (isinstance(v, float) and math.isnan(v)) or v is pd.NaT:
         return None
     return v
 
 
 def to_job(row):
+    """Usage: Turn a row of the job table into a row of the web database.
+    Input: row (dict of column -> value).
+    Output: a dict of column -> value.
+    """
     locations = value(row.get("locations"))
     try:
         locations = json.loads(locations) if isinstance(locations, str) else list(locations or [])
@@ -48,6 +51,10 @@ def to_job(row):
 
 
 def main(argv=None):
+    """Usage: Load the job table.
+    Input: argv (command line words, default the real ones).
+    Output: none.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("path", nargs="?", default=str(DEFAULT))
     args = parser.parse_args(argv)

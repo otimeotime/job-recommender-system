@@ -1,29 +1,8 @@
 #!/usr/bin/env python3
-"""Sentence encoders for the hybrid (fuse.py): job texts, job and CV vectors, the JobBERT-v2 title channel.
-
-Each model embeds every job and every CV; a job's score for a CV is the cosine of the two vectors.
-
-  job text   JOB_INPUT: title + "\\n" + description without boilerplate lines (text.strip_boilerplate),
-             cut at the model's max length. JobBERT-v2 reads the title only (it is a job-title model)
-  CV text    CV_INPUT: clean_cv(text_title_hidden), truncated at the max length; the CV's own title is never read
-  format     fixed on development CVs (the comparison is kept in data/models/emb/setup.json): title + description
-             beat the title alone for jobs, and a truncated CV beat the mean of its max-length chunks. The model's
-             query instruction goes before the CV; all-MiniLM-L6-v2 has none, so the CV goes in as it is
-  minilm     zero-shot all-MiniLM-L6-v2, used only as the first stage of the JobBERT channel. The hybrid's dense
-             part is MiniLM fine-tuned by finetune.py, which encodes with the functions here
-  jobbert    a title channel: JobBERT-v2 embeds all 203,298 job titles; a CV is the mean JobBERT vector of the
-             titles of its 20 best jobs by the zero-shot MiniLM cosine (a semantic version of the final model's
-             `title` part, which does the same with TF-IDF title vectors)
-
-Writes data/models/emb/<name>/jobs.npy      float16, L2-normalised, jobs.parquet row order (checked by job_id)
-                              cvs.npy       float16, L2-normalised, every CV in cvs.parquet order
-                              cv_ids.json   the CV of each row of cvs.npy; job_ids.json the job of each row
-                              meta.json     model id and revision, max length, input format, prompts, times
-       data/models/emb/cache/job_text.parquet  the job input texts, shared by every model
-       data/models/emb/embed.log
-
-    python -m recommender.hybrid.embed cache  # job texts without boilerplate, once (about 5 min)
-    python -m recommender.hybrid.embed encode minilm jobbert  # MiniLM: jobs and CVs (6 min); JobBERT: titles, then CVs (2 min)
+"""Turn jobs and CVs into vectors with the pretrained models MiniLM and JobBERT-v2.
+Run `python -m recommender.hybrid.embed cache` once to prepare the job texts, then `python -m
+recommender.hybrid.embed encode minilm jobbert`. The vectors are saved in data/models/emb/, and the
+other functions here are shared by finetune.py and fuse.py.
 """
 import argparse
 import json
@@ -39,33 +18,38 @@ from recommender.hybrid.data import MODELS, descriptions, job_descriptions, load
 from recommender.hybrid.evaluate import bootstrap
 from recommender.hybrid.text import clean_cv, strip_boilerplate
 
-EMB = MODELS / "emb"
-COMPARE = MODELS / "compare"
-MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]
+EMB = MODELS / "emb"  # folder of the saved vectors
+COMPARE = MODELS / "compare"  # folder of the results compared by compare.py
+MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]  # measures of the evaluation
 # Batch sizes were tuned on the RTX 2050 (4 GB) in fp16.
-SPECS = {
+SPECS = {  # model -> its name on Hugging Face, longest input in tokens, and batch size
     "minilm": {"id": "sentence-transformers/all-MiniLM-L6-v2", "max_len": 256, "batch": 256},
     "jobbert": {"id": "TechWolf/JobBERT-v2", "max_len": 64, "batch": 512},
 }
 # The input format, fixed on development CVs (see "format" above): jobs as title + description, the CV truncated
 # at the max length, the model's query instruction before the CV (all-MiniLM-L6-v2 has none).
-JOB_INPUT = 'title + "\\n" + strip_boilerplate(description)'
+JOB_INPUT = 'title + "\\n" + strip_boilerplate(description)'  # description of the job text, saved with the vectors
+# description of the CV text, saved with the vectors
 CV_INPUT = "clean_cv(text_title_hidden), truncated at the max length"
-QUERY_PROMPT = ""
+QUERY_PROMPT = ""  # text put before each CV; MiniLM needs none
 FIRST_STAGE = "minilm"  # the zero-shot model whose best jobs make a CV's JobBERT vector
 PRF_DOCS = 20           # first-stage jobs whose titles make a CV's JobBERT vector (as the final model's `title`)
 CHARS_PER_TOKEN = 10    # job texts are cut at max_len * 10 characters before tokenising (tokens average ~4-5)
 CV_CHARS = 5120         # CVs are cut here before tokenising, far beyond 256 tokens
-CV_BATCH = 64
-TEXT_CACHE = EMB / "cache" / "job_text.parquet"
-TEXT_CACHE_CHARS = 512 * CHARS_PER_TOKEN
+CV_BATCH = 64  # CVs encoded at once
+TEXT_CACHE = EMB / "cache" / "job_text.parquet"  # file of the prepared job texts
+TEXT_CACHE_CHARS = 512 * CHARS_PER_TOKEN  # longest job text in the file, in characters
 JOB_CHUNK = 16384       # jobs encoded per call; sentence-transformers sorts each call by length
 SCORE_BATCH = 128       # CVs scored against all jobs at once
-STARTED = time.time()
-LOG_FILE = None
+STARTED = time.time()  # start time, used by log()
+LOG_FILE = None  # file that log() also writes to, None for screen only
 
 
 def log(msg):
+    """Usage: Print a message with the time since the start.
+    Input: msg.
+    Output: none.
+    """
     line = f"[{(time.time() - STARTED) / 60:5.1f} min] {msg}"
     print(line, flush=True)
     if LOG_FILE:
@@ -76,7 +60,10 @@ def log(msg):
 # Encoding.
 
 def load_encoder(model, max_len):
-    """A sentence-transformers model (hub id or local folder), in fp16 on the GPU when there is one."""
+    """Usage: Load a language model, on the graphics card if there is one.
+    Input: model (name or folder), max_len (longest input in tokens).
+    Output: the model.
+    """
     import torch
     from sentence_transformers import SentenceTransformer
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -88,12 +75,19 @@ def load_encoder(model, max_len):
 
 
 def dimension(enc):
+    """Usage: Get the length of the vectors of a model.
+    Input: enc (model).
+    Output: the length.
+    """
     get = getattr(enc, "get_embedding_dimension", None) or enc.get_sentence_embedding_dimension
     return get()
 
 
 def revision(model_id):
-    """The commit of the cached model (from the Hugging Face cache's refs/main), or "" if unknown."""
+    """Usage: Find which version of a model was downloaded.
+    Input: model_id.
+    Output: the version, or "" if unknown.
+    """
     try:
         from huggingface_hub.constants import HF_HUB_CACHE
         ref = Path(HF_HUB_CACHE) / f"models--{model_id.replace('/', '--')}" / "refs" / "main"
@@ -103,10 +97,11 @@ def revision(model_id):
 
 
 def encode(enc, texts, batch, prompt=""):
-    """L2-normalised float32 embeddings, the same as enc.encode(texts, prompt=prompt) but faster: texts are
-    sorted by length (longest first), and a second thread tokenises the next batches while the GPU runs the
-    current one (tokenising alone takes about as long as the GPU). A batch that runs out of GPU memory is
-    split in two."""
+    """Usage: Turn texts into vectors of length 1. A second thread prepares the next texts while the
+    graphics card works, and a batch that does not fit in memory is split.
+    Input: enc (model), texts, batch (texts at once), prompt (text put before each one).
+    Output: an array with one row per text.
+    """
     import queue
     import threading
 
@@ -116,6 +111,10 @@ def encode(enc, texts, batch, prompt=""):
     ready = queue.Queue(maxsize=4)
 
     def produce():
+        """Usage: Prepare the batches in a second thread.
+        Input: none.
+        Output: none (batches go to the queue).
+        """
         try:
             for s in range(0, len(order), batch):
                 idx = order[s:s + batch]
@@ -125,6 +124,10 @@ def encode(enc, texts, batch, prompt=""):
         ready.put(None)
 
     def forward(features):
+        """Usage: Run the model on one batch, in halves if memory runs out.
+        Input: features (prepared batch).
+        Output: the vectors.
+        """
         try:
             return enc.forward(features)["sentence_embedding"].float().cpu().numpy()
         except torch.OutOfMemoryError:
@@ -149,17 +152,27 @@ def encode(enc, texts, batch, prompt=""):
 
 
 def job_text(title, description, max_chars):
+    """Usage: Make the input text of a job: title, then the description without standard lines.
+    Input: title, description, max_chars.
+    Output: the text.
+    """
     return (title + "\n" + strip_boilerplate(description))[:max_chars]
 
 
 def _strip_batch(pairs):
+    """Usage: Run job_text() on many jobs.
+    Input: pairs (title and description).
+    Output: a list of texts.
+    """
     return [job_text(t, d, TEXT_CACHE_CHARS) for t, d in pairs]
 
 
 def build_text_cache(jobs, workers=4, batch=4000):
-    """title + "\\n" + strip_boilerplate(description), cut at TEXT_CACHE_CHARS, for every job, saved once.
-    Removing boilerplate takes about 5 ms a job (16 minutes for all of them in one process), so it is done
-    once, in a few processes, and shared by every model. Same text as job_text(), only cut longer."""
+    """Usage: Prepare the text of every job and save it. This is slow (about 5 ms per job), so it is
+    done once, in several processes.
+    Input: jobs, workers (processes), batch (jobs per task).
+    Output: none.
+    """
     import pyarrow as pa
     import pyarrow.parquet as pq
     from concurrent.futures import ProcessPoolExecutor
@@ -167,6 +180,10 @@ def build_text_cache(jobs, workers=4, batch=4000):
     titles = jobs.title.tolist()
 
     def pairs():
+        """Usage: Group the jobs into tasks.
+        Input: none.
+        Output: yields lists of (title, description).
+        """
         chunk = []
         for i, d in enumerate(descriptions()):
             chunk.append((titles[i], d))
@@ -183,6 +200,10 @@ def build_text_cache(jobs, workers=4, batch=4000):
         done, pending = 0, []
 
         def write(texts):
+            """Usage: Save the texts of one task.
+            Input: texts.
+            Output: none.
+            """
             nonlocal done
             ids = jobs.job_id.iloc[done:done + len(texts)].astype(str).tolist()
             out.write_table(pa.table({"job_id": ids, "text": texts}))
@@ -201,7 +222,10 @@ def build_text_cache(jobs, workers=4, batch=4000):
 
 
 def cached_texts(jobs, max_chars):
-    """Job input texts (title + description without boilerplate) from the cache, in table order."""
+    """Usage: Read the prepared job texts, and prepare them first if needed.
+    Input: jobs, max_chars (cut texts here).
+    Output: yields one text per job, in table order.
+    """
     import pyarrow.parquet as pq
     assert max_chars <= TEXT_CACHE_CHARS
     if not TEXT_CACHE.exists():
@@ -216,8 +240,10 @@ def cached_texts(jobs, max_chars):
 
 
 def encode_jobs(enc, name, jobs, batch, titles_only=False):
-    """Every job's embedding (float16, jobs.parquet order) and the encode time in seconds. The text (JOB_INPUT,
-    or the title alone) is cut at max length x CHARS_PER_TOKEN characters before tokenising."""
+    """Usage: Turn all jobs into vectors.
+    Input: enc (model), name (for the log), jobs, batch, titles_only (True to use only the title).
+    Output: (array with one row per job, seconds used).
+    """
     max_chars = enc.max_seq_length * CHARS_PER_TOKEN
     texts = (t[:max_chars] for t in jobs.title) if titles_only else cached_texts(jobs, max_chars)
     out = np.zeros((len(jobs), dimension(enc)), np.float16)
@@ -236,11 +262,19 @@ def encode_jobs(enc, name, jobs, batch, titles_only=False):
 
 
 def encode_cvs(enc, texts):
-    """CV embeddings (float32) of CV_INPUT, with the query prompt."""
+    """Usage: Turn CVs into vectors.
+    Input: enc (model), texts.
+    Output: an array with one row per CV.
+    """
     return encode(enc, [clean_cv(t)[:CV_CHARS] for t in texts], CV_BATCH, QUERY_PROMPT)
 
 
 def save(name, jobs_emb, cvs_emb, cv_ids, job_ids, meta):
+    """Usage: Save the vectors of a model.
+    Input: name (folder), jobs_emb and cvs_emb (vectors, None to skip), cv_ids, job_ids, meta (facts
+    about the model).
+    Output: none.
+    """
     folder = EMB / name
     folder.mkdir(parents=True, exist_ok=True)
     if jobs_emb is not None:
@@ -256,7 +290,10 @@ def save(name, jobs_emb, cvs_emb, cv_ids, job_ids, meta):
 
 
 def load(name, jobs=None):
-    """(job matrix, CV matrix, cv_ids, meta) of a saved model; with `jobs`, the job order is checked."""
+    """Usage: Read the vectors of a model.
+    Input: name (folder), jobs (used to check the order, None to skip).
+    Output: (job vectors, CV vectors, CV ids, facts about the model).
+    """
     folder = EMB / name
     J = np.load(folder / "jobs.npy")
     if jobs is not None:
@@ -268,6 +305,10 @@ def load(name, jobs=None):
 
 
 def library_versions():
+    """Usage: List the versions of Python, the libraries and the graphics card.
+    Input: none.
+    Output: a dict.
+    """
     import sentence_transformers
     import torch
     import transformers
@@ -279,21 +320,32 @@ def library_versions():
 # Scoring.
 
 class Scorer:
-    """Cosine of CV vectors against all job vectors, on the GPU when there is one."""
+    """Compares CV vectors with all job vectors, on the graphics card if there is one."""
 
     def __init__(self, J):
+        """Usage: Load the job vectors.
+        Input: J (job vectors).
+        Output: none.
+        """
         import torch
-        self.torch = torch
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.J = torch.from_numpy(np.ascontiguousarray(J)).to(self.device, torch.float32)
+        self.torch = torch  # the torch library, imported only when needed
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"  # "cuda" for the graphics card, else "cpu"
+        self.J = torch.from_numpy(np.ascontiguousarray(J)).to(self.device, torch.float32)  # job vectors on that device
 
     def batches(self, Q, batch=SCORE_BATCH):
+        """Usage: Score all jobs for each CV.
+        Input: Q (CV vectors), batch (CVs at once).
+        Output: yields (first row number, scores).
+        """
         for s in range(0, len(Q), batch):
             q = self.torch.from_numpy(np.ascontiguousarray(Q[s:s + batch], dtype=np.float32)).to(self.device)
             yield s, (q @ self.J.T).cpu().numpy()
 
     def top(self, Q, k):
-        """The k jobs with the highest cosine for each row of Q, best first (no company cap)."""
+        """Usage: Find the best jobs of each CV, without a company limit.
+        Input: Q (CV vectors), k (number of jobs).
+        Output: an array of job rows, best first.
+        """
         out = []
         for _, scores in self.batches(Q):
             part = np.argpartition(-scores, k, axis=1)[:, :k]
@@ -302,59 +354,91 @@ class Scorer:
         return np.vstack(out)
 
     def free(self):
+        """Usage: Free the memory of the graphics card. Input: none. Output: none."""
         del self.J
         if self.device == "cuda":
             self.torch.cuda.empty_cache()
 
 
 def job_keys(jobs):
-    """companies and postings exactly as Recommender.__post_init__ builds them."""
+    """Usage: Number the companies, and the pairs of company and title.
+    Input: jobs.
+    Output: (company numbers, pair numbers), as in recommender.py.
+    """
     companies = pd.factorize(jobs.company_key)[0]
     postings = pd.factorize(jobs.company_key + "|" + jobs.title.str.lower().str.strip())[0]
     return companies, postings
 
 
 def objective(s):
-    """The development objective of improve.py."""
+    """Usage: Compute the value used to choose settings: family P@10 + role P@10 + a quarter of the
+    level match.
+    Input: s (dict of measures).
+    Output: the value.
+    """
     return s["family_p10"] + s["role_p10"] + 0.25 * s["level_match"]
 
 
 def quick(judge, recs, facts):
-    """Means of every measure except skill cover (which needs the descriptions)."""
+    """Usage: Compute the mean of every measure except skill cover, which needs the descriptions.
+    Input: judge, recs (jobs per CV), facts (from prepare_details).
+    Output: a dict of measure -> mean.
+    """
     d = judge.details(recs, facts)
     return {m: round(float(np.nanmean(d[m])), 4) for m in MEASURES if m != "skill_cover"}
 
 
 def full_measures(judge, recs_by_name, facts):
-    """judge.details of every system, with one pass over the descriptions for skill cover."""
+    """Usage: Compute every measure for some systems, reading the descriptions once.
+    Input: judge, recs_by_name (system -> jobs per CV), facts.
+    Output: system -> values per CV.
+    """
     wanted = np.unique(np.concatenate([np.concatenate(r) for r in recs_by_name.values()]))
     text = job_descriptions(wanted)
     return {n: judge.details(r, facts, text) for n, r in recs_by_name.items()}
 
 
 def summarize(judge, recs, details):
+    """Usage: Compute means with 95% intervals.
+    Input: judge, recs (jobs per CV), details (values per CV).
+    Output: a dict of measure -> result.
+    """
     return {m: bootstrap(details[m]) for m in MEASURES} | judge.coverage(recs)
 
 
 def by_site(details, sites):
+    """Usage: Compute family and role P@10 for each CV website.
+    Input: details (values per CV), sites (website of each CV).
+    Output: a dict of website -> results.
+    """
     return {s: {m: bootstrap(details[m][sites == s]) for m in ("family_p10", "role_p10")}
             for s in np.unique(sites)}
 
 
 def save_compare(name, recs, details, cv_ids, folder=COMPARE):
-    """<folder>/<name>.npz: a system's top 10 on the test CVs and every per-CV measure (compare.py)."""
+    """Usage: Save the jobs and measures of a system for compare.py.
+    Input: name, recs, details, cv_ids, folder.
+    Output: none.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     np.savez(folder / f"{name}.npz", recs=np.array(recs, dtype=np.int64), cv_id=np.array(cv_ids, dtype=str),
              **{m: details[m] for m in MEASURES})
 
 
 def rows_of(ids, wanted):
+    """Usage: Find the row numbers of some ids.
+    Input: ids (all ids), wanted.
+    Output: an array of row numbers.
+    """
     index = {c: i for i, c in enumerate(ids)}
     return np.array([index[c] for c in wanted])
 
 
 def title_channel(J_title, first_top):
-    """A CV's JobBERT vector: the mean title vector of its first-stage best jobs, renormalised."""
+    """Usage: Make the JobBERT vector of each CV: the mean title vector of its best jobs.
+    Input: J_title (title vectors), first_top (best jobs of each CV).
+    Output: an array with one row per CV.
+    """
     out = np.zeros((len(first_top), J_title.shape[1]), np.float32)
     for s in range(0, len(first_top), 256):
         rows = first_top[s:s + 256]
@@ -363,8 +447,10 @@ def title_channel(J_title, first_top):
 
 
 def jobbert_cvs(jobs):
-    """The CV side of the JobBERT channel: each CV's PRF_DOCS best jobs by the first-stage cosine, then the mean of
-    their JobBERT title vectors."""
+    """Usage: Make the JobBERT vectors of all CVs from their 20 best jobs under MiniLM.
+    Input: jobs.
+    Output: (array with one row per CV, CV ids).
+    """
     J_title = load("jobbert", jobs)[0]
     J, C, ids, _ = load(FIRST_STAGE, jobs)
     scorer = Scorer(J)
@@ -376,8 +462,11 @@ def jobbert_cvs(jobs):
 # Commands.
 
 def cmd_encode(args):
-    """Each model's jobs (kept if already encoded, unless --force), then its CVs: MiniLM encodes the CV text,
-    JobBERT builds the CV side from MiniLM's ranking (so minilm comes first)."""
+    """Usage: Encode the jobs and CVs with the chosen models. Saved job vectors are kept unless
+    --force is given.
+    Input: args (command line).
+    Output: none.
+    """
     jobs = load_jobs(["job_id", "title"])
     cvs = load_cvs()
     for name in args.names:
@@ -418,6 +507,7 @@ def cmd_encode(args):
 
 
 def main():
+    """Usage: Run the command given on the command line. Input: none. Output: none."""
     global LOG_FILE
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)

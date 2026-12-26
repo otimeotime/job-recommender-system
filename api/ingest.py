@@ -1,22 +1,6 @@
-"""Employer job postings: each one goes through the team's preprocessing, then into the system.
-
-A posting (from the web form or one row of an uploaded file) runs the same stages as the
-crawled data, calling the same functions from pipeline/, so a job posted here ends up exactly
-as it would after the batch pipeline:
-
-    receive    store the posting as sent (job_submissions.raw, never changed)
-    J1 unify      map the form fields onto the unified schema (pipeline/unify_jobs.COLUMNS)
-    J2 clean      clean_row: HTML, broken characters, Unicode, spaces (pipeline/clean_jobs)
-    J3 filter     reason_for: test postings, "talent pools", too short, not English (pipeline/filter_jobs)
-    J4 dedup      exact or near-duplicate of a job the company already has (pipeline/dedup_jobs)
-    J5 normalize  workplace, employment type, country, yearly salary (pipeline/normalize_jobs)
-    J6 label      job family (pipeline/label_jobs)
-    J7 finalize   typed columns, as in pipeline/finalize_jobs
-    load       insert or update the row in the jobs table (search, recommendations)
-    warehouse  update the data warehouse (api/dw.py)
-
-Resending a posting with the same company and job code (or, without a code, the same title and
-location) updates that job instead of adding a new one.
+"""Take in a job posting from an employer. It passes through the same preprocessing functions as the
+collected jobs (stages J1 to J7), then goes into the jobs table and the data warehouse. Sending the
+same company and job code again updates the job.
 """
 import hashlib
 import json
@@ -37,8 +21,8 @@ from pipeline.normalize_jobs import normalize
 from pipeline.text import norm_for_hash, norm_key
 from pipeline.unify_jobs import COLUMNS
 
-SOURCE = "employer"
-PLAN = [
+SOURCE = "employer"  # source name of jobs posted by employers
+PLAN = [  # steps in order: (id, name shown, group, explanation shown)
     ("receive", "Nhận tin", "input", "Lưu nguyên bản tin doanh nghiệp gửi (bảng job_submissions), không sửa."),
     ("unify", "J1 · Chuẩn hoá schema", "pipeline", "Đưa các trường của form về schema chung của nhóm (unify_jobs)."),
     ("clean", "J2 · Làm sạch văn bản", "pipeline", "Bỏ HTML, sửa ký tự lỗi, chuẩn hoá Unicode và khoảng trắng (clean_jobs)."),
@@ -50,36 +34,45 @@ PLAN = [
     ("load", "Ghi bảng jobs", "output", "Thêm hoặc cập nhật tin trong bảng jobs: có ngay trong Tìm việc và Gợi ý."),
     ("warehouse", "Cập nhật kho dữ liệu", "output", "Ghi bảng fact và các dimension trong schema dw (trang Thống kê)."),
 ]
+# group of steps -> name shown
 LANES = {"input": "Tiếp nhận", "pipeline": "Tiền xử lý · pipeline của nhóm", "output": "Nạp vào hệ thống"}
+# salary period -> form used by the pipeline
 PERIODS = {"year": "1 YEAR", "month": "1 MONTH", "week": "1 WEEK", "day": "1 DAY", "hour": "1 HOUR"}
-REASONS = {
+REASONS = {  # reason code of the filter stage -> message shown
     "demo_board": "Bảng tin thử nghiệm", "test_posting": "Tin thử (test / template)",
     "not_a_job": "Không phải một vị trí cụ thể (talent pool, ứng tuyển chung)", "unlisted": "Tin không công khai",
     "too_short": f"Mô tả quá ngắn (cần ít nhất {MIN_CHARS} ký tự)", "not_english": "Mô tả không phải tiếng Anh",
 }
+# columns accepted in the form and in files
 FIELDS = ["company_name", "title", "description", "location", "country", "workplace_type", "employment_type",
           "department", "salary_min", "salary_max", "salary_currency", "salary_period", "url", "external_id"]
 
 
 class JobPostIn(BaseModel):
-    company_name: str = Field(min_length=2, max_length=200)
-    title: str = Field(min_length=2, max_length=300)
-    description: str = Field(min_length=1, max_length=60_000)
-    location: str = Field("", max_length=300)
-    country: str = Field("", max_length=60)
+    """A posting as sent by the employer, with checks on each field."""
+
+    company_name: str = Field(min_length=2, max_length=200)  # company name
+    title: str = Field(min_length=2, max_length=300)  # job title
+    description: str = Field(min_length=1, max_length=60_000)  # text of the posting
+    location: str = Field("", max_length=300)  # city or address, free text
+    country: str = Field("", max_length=60)  # country name or code
     workplace_type: str = ""      # remote | hybrid | onsite | "" (not said)
     employment_type: str = Field("", max_length=60)  # free text, e.g. "Full-time", "Contract"
-    department: str = Field("", max_length=200)
-    salary_min: float | None = None
-    salary_max: float | None = None
-    salary_currency: str = Field("USD", max_length=8)
+    department: str = Field("", max_length=200)  # department, helps to label the job family
+    salary_min: float | None = None  # lowest salary, None if not given
+    salary_max: float | None = None  # highest salary, None if not given
+    salary_currency: str = Field("USD", max_length=8)  # currency of the salary
     salary_period: str = ""       # year | month | week | day | hour
-    url: str = Field("", max_length=1000)
+    url: str = Field("", max_length=1000)  # link to the posting
     external_id: str = Field("", max_length=120)  # the company's own job code; resend it to update
 
     @field_validator("*", mode="before")
     @classmethod
     def blank_to_default(cls, v, info):
+        """Usage: Trim text, and read an empty salary as not given.
+        Input: v (value), info (which field it is).
+        Output: the value to check.
+        """
         if isinstance(v, str):
             v = v.strip()
             if v == "" and info.field_name in ("salary_min", "salary_max"):
@@ -89,6 +82,10 @@ class JobPostIn(BaseModel):
     @field_validator("workplace_type")
     @classmethod
     def check_workplace(cls, v):
+        """Usage: Check the workplace type.
+        Input: v (value).
+        Output: the value in lowercase; raises ValueError if it is not allowed.
+        """
         v = v.lower()
         if v not in ("", "remote", "hybrid", "onsite"):
             raise ValueError("workplace_type phải là remote, hybrid, onsite hoặc để trống")
@@ -97,6 +94,10 @@ class JobPostIn(BaseModel):
     @field_validator("salary_period")
     @classmethod
     def check_period(cls, v):
+        """Usage: Check the salary period.
+        Input: v (value).
+        Output: the value in lowercase; raises ValueError if it is not allowed.
+        """
         v = v.lower()
         if v not in ("", *PERIODS):
             raise ValueError("salary_period phải là year, month, week, day, hour hoặc để trống")
@@ -104,28 +105,48 @@ class JobPostIn(BaseModel):
 
 
 class Rejected(ValueError):
-    """Stops the pipeline: the posting is not published (the message is shown to the employer)."""
+    """Error raised to stop a posting that must not be published."""
 
     def __init__(self, status, message):
+        """Usage: Store the reason.
+        Input: status (result code), message (shown to the employer).
+        Output: none.
+        """
         super().__init__(message)
-        self.status = status
+        self.status = status  # result code saved with the submission
 
 
 def plan():
+    """Usage: List the steps for the diagram on the website.
+    Input: none.
+    Output: a list of dicts, one per step.
+    """
     return [{"id": i, "label": l, "group": g, "hint": h} for i, l, g, h in PLAN]
 
 
 def job_id_for(post: JobPostIn):
+    """Usage: Make the id of a posting from the company and the job code, or from the title and
+    location if there is no code.
+    Input: post.
+    Output: the job id.
+    """
     code = norm_key(post.external_id) or hashlib.md5(f"{post.title}|{post.location}".lower().encode()).hexdigest()[:12]
     return f"{SOURCE}:{norm_key(post.company_name)}:{code}"
 
 
 def _now():
+    """Usage: Give the current time.
+    Input: none.
+    Output: the time in UTC.
+    """
     return datetime.now(timezone.utc)
 
 
 def _unify(post: JobPostIn, job_id, now):
-    """J1: the posting as a row of the unified schema, all text like the batch CSV stages."""
+    """Usage: Stage J1: put the posting into the common schema, with all values as text.
+    Input: post, job_id, now (current time).
+    Output: a dict of column -> text.
+    """
     row = dict.fromkeys(COLUMNS, "")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     row.update(
@@ -145,7 +166,11 @@ def _unify(post: JobPostIn, job_id, now):
 
 
 def _duplicate_of(session, row):
-    """J4 for one posting: (job_id, how, similarity) of an open job of the same company, or None."""
+    """Usage: Stage J4: look for the same or a very similar open job of the same company.
+    Input: session, row (from the stages before).
+    Output: (job id, "exact" or "near", similarity), or (None, number of jobs compared, 0) if there
+    is none.
+    """
     others = session.execute(select(Job.job_id, Job.title, Job.description).where(
         Job.company_key == row["company_key"], Job.is_active.is_(True), Job.job_id != row["job_id"])).all()
     digest = hashlib.md5(norm_for_hash(row["description"]).encode()).digest()
@@ -162,11 +187,18 @@ def _duplicate_of(session, row):
 
 
 def _money(v):
+    """Usage: Write a salary for the website.
+    Input: v (amount or empty).
+    Output: the text, or a dash if empty.
+    """
     return f"{v:,.0f}" if v else "—"
 
 
 def process(session, post: JobPostIn, batch_id=""):
-    """Run one posting through every step; returns the saved JobSubmission (committed)."""
+    """Usage: Run one posting through all steps and save the result.
+    Input: session, post, batch_id (id of the uploaded file, "" for the form).
+    Output: the saved JobSubmission.
+    """
     steps = {}
     progress = Progress(lambda _event, data: steps.__setitem__(data["id"], data))
     now = _now()

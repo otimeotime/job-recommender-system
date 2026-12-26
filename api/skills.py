@@ -1,10 +1,5 @@
-"""A short, hand-written skill list used to show "matched skills" and by the mock recommender.
-
-Matching is by words, not one big regex: the text is split into lowercase tokens once (keeping
-C++, C#, .NET, Node.js whole), and every 1- to 3-word sequence is looked up in a table of skill
-phrases. This is about 50x faster than a regex alternation on job descriptions, which matters
-when thousands of jobs are scored per request. Because whole tokens are compared, "Java" does
-not match "JavaScript", "Git" does not match "github.com" and "SQL" does not match "MySQL".
+"""Find skills in a text, using a short hand-written list. The website shows the skills shared by a
+CV and a job. Whole words are compared, so "Java" is not found in "JavaScript".
 """
 import re
 
@@ -43,19 +38,27 @@ SKILLS = {
 
 # a token: starts with a letter or digit (or ".net"-style dot), may hold + # . inside (c++, node.js)
 _TOKEN_RE = re.compile(r"\.?[a-z0-9][a-z0-9+#.]*")
-MAX_WORDS = 3
+MAX_WORDS = 3  # longest skill phrase, in words
 
 
 def _tokens(text):
+    """Usage: Split a text into lowercase words.
+    Input: text.
+    Output: a list of words.
+    """
     return [t.rstrip(".") for t in _TOKEN_RE.findall(text.lower())]
 
 
+# skill phrase -> skill name, made from SKILLS
 _PHRASES = {" ".join(_tokens(p)): name for name, phrases in SKILLS.items() for p in phrases}
 assert max(len(p.split()) for p in _PHRASES) <= MAX_WORDS
 
 
 def find_skills(text):
-    """Return the set of canonical skill names mentioned in text."""
+    """Usage: Find the skills named in a text.
+    Input: text.
+    Output: a set of skill names.
+    """
     words = _tokens(text or "")
     found = set()
     for n in range(1, MAX_WORDS + 1):

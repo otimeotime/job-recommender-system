@@ -1,24 +1,26 @@
-"""Turn an uploaded CV (PDF or text) into clean text with personal details replaced.
-
-Uses the same cleaning and the same email / link / phone patterns as the CV preprocessing
-(pipeline/text.py, collectors/cvs.py), so the model sees uploaded CVs the way it saw the
-training CVs. Nothing here is written to disk or to the database.
+"""Turn an uploaded CV (PDF or text) into clean text without contact details. It uses the same
+cleaning as the CV preprocessing, so the model sees all CVs in the same form. Nothing is written to
+disk or to the database.
 """
 import io
 
 from collectors.cvs import EMAIL_RE, PHONE_RE, URL_RE
 from pipeline.text import clean_text
 
-MIN_CHARS = 100
-MAX_CHARS = 50_000
+MIN_CHARS = 100  # a CV with fewer characters is refused
+MAX_CHARS = 50_000  # longer CVs are cut here
 
 
 class CVError(ValueError):
-    """The upload could not be turned into usable CV text; the message is shown to the user."""
+    """Error raised when a CV cannot be used; the message is shown to the user."""
 
 
 def extract_text(filename, data):
-    """Return (text, pages); pages is None for a text file."""
+    """Usage: Read the text of a CV file.
+    Input: filename, data (content of the file).
+    Output: (text, number of pages); pages is None for a text file. Raises CVError if the file
+    cannot be read.
+    """
     name = (filename or "").lower()
     if name.endswith(".pdf") or data[:5] == b"%PDF-":
         import pdfplumber
@@ -37,9 +39,10 @@ def extract_text(filename, data):
 
 
 def scrub(text):
-    """Clean the text and replace emails, links and phone numbers by tokens.
-
-    Returns (text, counts), counts being how many of each token were put in."""
+    """Usage: Clean the text and replace emails, links and phone numbers with marks.
+    Input: text.
+    Output: (clean text, dict of mark -> how many were put in).
+    """
     text = clean_text(text, drop_urls=False)
     counts = {}
     for token, rx in (("[EMAIL]", EMAIL_RE), ("[URL]", URL_RE), ("[PHONE]", PHONE_RE)):
@@ -48,7 +51,10 @@ def scrub(text):
 
 
 def check_length(cleaned, from_pdf=False):
-    """Return (text, warnings). Raises CVError when there is not enough text."""
+    """Usage: Check that the CV has enough text, and cut it if it is too long.
+    Input: cleaned (clean text), from_pdf (True for a PDF, changes the message).
+    Output: (text, list of warnings); raises CVError if the text is too short.
+    """
     if len(cleaned) < MIN_CHARS:
         if from_pdf:
             raise CVError("PDF gần như không có chữ (có thể là ảnh scan). Hãy dán nội dung CV vào ô văn bản.")
@@ -59,7 +65,10 @@ def check_length(cleaned, from_pdf=False):
 
 
 def prepare_cv(text=None, filename=None, data=None):
-    """All steps at once: return (clean_text, warnings). Raises CVError."""
+    """Usage: Run all steps above on one CV.
+    Input: text (pasted CV), or filename and data (uploaded file).
+    Output: (clean text, list of warnings); raises CVError if the CV cannot be used.
+    """
     raw = text if text and text.strip() else extract_text(filename, data or b"")[0]
     cleaned, _ = scrub(raw)
     return check_length(cleaned, from_pdf=bool(data) and (filename or "").lower().endswith(".pdf"))

@@ -1,30 +1,8 @@
 #!/usr/bin/env python3
-"""The hybrid: the final model's score fused with the fine-tuned MiniLM cosine and the JobBERT-v2 title channel.
-
-  final       the final model's combined score (tfidf, bm25, lsa, family classifier, title feedback, level;
-              recommender.py), from its candidate pools (data/models/shared/candidates_*.npz, candidates.py)
-  dense       the cosine of CV and job text under MiniLM fine-tuned by finetune.py (emb/ft-minilm-ab)
-  jobbert     the cosine of the job's JobBERT-v2 title vector and the CV's (emb/jobbert, embed.py)
-  candidates  per CV, the union of the final model's 300 best jobs and the dense model's 300 best jobs over all
-              203,298 jobs. A job outside the final model's pool gets the pool's lowest final score: its true score
-              is at most that, and computing it would mean loading the 850 MB model
-  score       z(final) + w z(dense) + v z(jobbert), each z-normalised over the CV's candidates
-  top 10      recommender.top_k over the candidates, at most 2 jobs per company
-  tuning      w and v on a grid over development CVs the dense model never saw: the 20% held-out part
-              (finetune.heldout_split), scored with the same recipe trained on the other 80% (the
-              selection_emb of the dense model's meta.json, emb/ft-minilm-ab-dev80). Objective family P@10 + role
-              P@10 + 1/4 level match, as improve.py; a weight whose best value is the largest one tried is
-              then raised further (x1.5 at a time) while the objective rises. The test CVs are scored once, with
-              the settings fixed and the dense model retrained on all development CVs
-  chosen      w = 3, v = 1 (held-out objective 1.1213)
-
-Writes data/models/compare/hybrid_ft-minilm-ab_jobbert.npz   the test CVs: recs + per-CV measures
-       data/models/fuse/summary.json   grid, chosen weights, dev and test measures, paired differences with
-                                       compare/current_final.npz (the final model alone), per-site split
-       data/models/fuse/fuse.log
-
-    python -m recommender.hybrid.fuse  # after candidates, embed and finetune encode; 2 min
-    python -m recommender.hybrid.fuse --out DIR  # every file in DIR instead (to check a rerun)
+"""Combine the three scores of the hybrid: the word model + w x fine-tuned MiniLM + v x JobBERT-v2.
+The weights are chosen on 20% of the development CVs (w = 3, v = 1), then the test CVs are scored
+once. Run it with `python -m recommender.hybrid.fuse` after candidates, embed and finetune (2
+minutes); the results go to data/models/fuse/ and data/models/compare/.
 """
 import argparse
 import json
@@ -41,20 +19,28 @@ from recommender.hybrid.evaluate import Judge, paired_difference, prepare_detail
 from recommender.hybrid.finetune import heldout_split, subset_facts
 from recommender.hybrid.recommender import top_k
 
-OUT = MODELS / "fuse"
-DENSE = "ft-minilm-ab"
-DENSE_POOL = 300
+OUT = MODELS / "fuse"  # folder of the results
+DENSE = "ft-minilm-ab"  # vectors of the fine-tuned MiniLM
+DENSE_POOL = 300  # best jobs taken from MiniLM for each CV
 W = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, 3]       # weight of z(dense) next to z(final) = 1
 V = [0, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3]            # weight of z(jobbert)
 
 
 def z(x):
+    """Usage: Scale scores to mean 0 and standard deviation 1, so they can be added.
+    Input: x (scores).
+    Output: the scaled scores.
+    """
     return (x - x.mean()) / max(x.std(), 1e-9)
 
 
 def candidate_rows(split, cvs, dense, jobs, title):
-    """Per CV: the candidate job rows (the final model's pool, then the dense model's best jobs not in it) and the
-    z-scores of their final, dense and JobBERT scores."""
+    """Usage: Collect the candidate jobs of each CV (300 of the word model and 300 of MiniLM) with
+    their three scores. A job outside the first 300 gets the lowest word score of the CV.
+    Input: split ("dev" or "test"), cvs, dense (name of the MiniLM vectors), jobs, title (JobBERT
+    vectors).
+    Output: a list of dicts, one per CV.
+    """
     pool = candidates.load(split, cvs)
     cand, base = pool["cand"].astype(np.int64), pool["base"]
     J, C, ids, _ = embed.load(dense, jobs)
@@ -77,6 +63,11 @@ def candidate_rows(split, cvs, dense, jobs, title):
 
 
 def rank(rows, w, v, companies, postings):
+    """Usage: Find the top 10 jobs of each CV for given weights.
+    Input: rows (from candidate_rows), w (MiniLM), v (JobBERT), companies and postings (from
+    job_keys).
+    Output: a list of job rows per CV.
+    """
     recs = []
     for row in rows:
         U = row["U"]
@@ -86,11 +77,18 @@ def rank(rows, w, v, companies, postings):
 
 
 def tune(rows, judge, facts, companies, postings):
-    """The best (w, v) of the grid on the given CVs. A weight whose best value is the largest one tried is then
-    raised further (x1.5 at a time, the other fixed) while the objective rises, as in improve.py."""
+    """Usage: Find the best weights. If the best value is the largest one tried, larger ones are
+    tried too.
+    Input: rows (from candidate_rows), judge, facts, companies, postings.
+    Output: (best result, all results).
+    """
     results = []
 
     def score(cfg):
+        """Usage: Score one pair of weights.
+        Input: cfg (dict with w and v).
+        Output: the result.
+        """
         s = quick(judge, rank(rows, cfg["w"], cfg["v"], companies, postings), facts)
         results.append({"config": cfg, **s, "objective": round(objective(s), 4)})
         return results[-1]
@@ -112,6 +110,10 @@ def tune(rows, judge, facts, companies, postings):
 
 
 def main():
+    """Usage: Choose the weights, score the test CVs and save the results.
+    Input: none (reads the command line).
+    Output: none.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dense", default=DENSE, help="fine-tuned model under data/models/emb (trained on all "
                         "development CVs, with a selection_emb in its meta.json)")

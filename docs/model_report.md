@@ -218,6 +218,8 @@ The model read `text_title_hidden`, so it never saw the target title.
 
 ## 3. Website (`app.py`)
 
+**This Streamlit site was removed on 2026-12-26.** The website is now the FastAPI and Vue app in `api/` and `web/`; this section is kept as a record.
+
 A Streamlit site:
 
 ```

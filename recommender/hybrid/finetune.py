@@ -1,52 +1,8 @@
 #!/usr/bin/env python3
-"""Fine-tuning all-MiniLM-L6-v2 on our own data, in two stages: the dense part of the hybrid (fuse.py).
-
-Training data, built only from job postings and development CVs (never a test CV or a test label):
-
-  A  job pairs     two postings whose normalised titles are equal (norm_title: lowercased, bracketed parts and
-                   seniority words removed, "Senior Data Engineer II (Remote)" -> "data engineer"), from different
-                   companies, both with at least MIN_DESC characters of description. At most CAP_PER_TITLE pairs
-                   per title, so that "software engineer" does not dominate. The positive is the job text of
-                   embed.py (title + description without boilerplate); the anchor is the same text without
-                   its title, as a CV's title is hidden
-  B  CV triplets   anchor clean_cv(text_title_hidden) of a development CV. Positive: a job whose title names the
-                   CV's role (Judge.role_jobs of the CV title, Enhancv CVs); for a CV with none, a same-family job
-                   among the first 50 of its candidate pool. Hard negative: a runner-up of the final model, a job
-                   of another (known) family at ranks 30-150 of the CV's candidate pool that is not a role job
-  batches          no two items of a batch share a key (A: the normalised title, B: the CV's normalised title), so
-                   in-batch negatives are rarely false negatives
-
-Training, stage A then stage B:
-
-  stage A   A pairs for 1 epoch, from the pretrained model, in batches of 64 pairs
-  stage B   B triplets for a 2-epoch schedule, from the stage-A model, in batches of 42 triplets (about the
-            memory of 64 pairs), with gradient checkpointing (the same updates in a third of the GPU memory)
-  both      sentence-transformers MultipleNegativesRankingLoss (scale 20 = temperature 0.05, cosine), fp16
-            autocast, AdamW (lr 3e-5, weight decay 0.01), linear warm-up (10%) and decay, gradient clipping at 1.
-            Max sequence length 256. The model is saved after each epoch
-
-Selection: the development CVs are split 80/20 (heldout_split: StratifiedGroupKFold, 5 folds, seed 0, by family
-and dup group). Stage B is first trained on the 80% part, and after each epoch the 20% held-out part is scored by
-ordering its candidate pools (data/models/shared/candidates_dev.npz, candidates.py) by the dense cosine
-alone (PoolEval), criterion nDCG@10: epoch 1 of the 2-epoch schedule was best. Stage B is then retrained on all
-development CVs with the same schedule, and its epoch-1 checkpoint is the final model (ft-minilm-ab). The 80%
-model of the same epoch (ft-minilm-ab-dev80) is kept: fuse.py tunes the hybrid's weights with it on the
-held-out part, which it never saw.
-
-Writes data/models/finetune/data/          A pairs, B triplets (row indices) and their stats
-       data/models/finetune/runs/<run>/    the model after each epoch, train.json (losses, held-out scores, times)
-       data/models/emb/<name>/             all jobs and CVs encoded by a run (format of embed.py)
-       data/models/finetune/summary.json   every run's held-out scores, the training data, leakage checks
-       data/models/finetune/finetune.log
-
-    python -m recommender.hybrid.finetune data  # pairs and triplets, 1 min
-    python -m recommender.hybrid.finetune train a-p1 --stage a  # 15 min (GPU)
-    python -m recommender.hybrid.finetune train a1-then-b --stage b --init a-p1 --fold dev80  # 10 min: the epoch on held-out
-    python -m recommender.hybrid.finetune train ft-ab-dev --stage b --init a-p1 --fold dev  # 14 min: all development CVs
-    python -m recommender.hybrid.finetune encode a1-then-b ft-minilm-ab-dev80 --epoch 1  # all jobs and CVs, 5 min
-    python -m recommender.hybrid.finetune encode ft-ab-dev ft-minilm-ab --epoch 1 --selection-emb ft-minilm-ab-dev80
-    python -m recommender.hybrid.finetune report  # selection table, leakage
-    python -m recommender.hybrid.fuse  # then the hybrid, dev and test
+"""Train MiniLM further on our own data; this is the dense part of the hybrid.
+Stage A uses pairs of jobs with the same title, and stage B uses development CVs with a fitting and
+a wrong job. Test CVs are never used. The commands are listed in the README, and the results are
+saved in data/models/finetune/.
 """
 import argparse
 import json
@@ -67,14 +23,15 @@ from recommender.hybrid.evaluate import Judge, prepare_details
 from recommender.hybrid.recommender import top_k
 from recommender.hybrid.text import clean_cv
 
-OUT = MODELS / "finetune"
-SEED = 0
-BASE = "sentence-transformers/all-MiniLM-L6-v2"
-MAX_LEN = 256
+OUT = MODELS / "finetune"  # folder of the training data, runs and log
+SEED = 0  # random seed
+BASE = "sentence-transformers/all-MiniLM-L6-v2"  # pretrained model that is trained further
+MAX_LEN = 256  # longest input, in tokens
 TEXT_CHARS = MAX_LEN * CHARS_PER_TOKEN      # job texts are cut here before tokenising, as in embed.py
+# stage -> passes over the data, and items per batch
 STAGES = {"a": {"epochs": 1, "batch": 64}, "b": {"epochs": 2, "batch": 42}}
-LR = 3e-5
-SCALE = 20.0
+LR = 3e-5  # learning rate
+SCALE = 20.0  # sharpness of the loss (1 / temperature)
 CAP_PER_TITLE = 25        # A pairs per normalised title
 MIN_DESC = 300            # characters of description (after boilerplate removal) for a job to be in an A pair
 ROLE_POS = 32             # B positives per CV from its role jobs
@@ -83,12 +40,16 @@ KEY_CAP_B = 128           # B triplets per normalised CV title (balances common 
 NEG_RANKS = (30, 150)     # pool ranks of the hard negatives
 FAMILY_POS_RANKS = 50     # pool ranks of the same-family positives
 
+# finds seniority words in a title
 SENIORITY = re.compile(r"\b(?:senior|sr|junior|jr|lead|principal|staff|i{1,3}|iv|[1-4])\b")
-LEVEL_PHRASE = re.compile(r"\b(?:entry|mid)\s*level\b")
+LEVEL_PHRASE = re.compile(r"\b(?:entry|mid)\s*level\b")  # finds "entry level" and "mid level"
 
 
 def norm_title(title):
-    """Lowercased, bracketed parts, punctuation and seniority words removed."""
+    """Usage: Simplify a title: lowercase, without brackets, punctuation and seniority.
+    Input: title.
+    Output: the simple title.
+    """
     t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title.lower())
     t = LEVEL_PHRASE.sub(" ", re.sub(r"[^a-z0-9+#]+", " ", t))
     return " ".join(SENIORITY.sub(" ", t).split())
@@ -97,41 +58,61 @@ def norm_title(title):
 # Development split and the held-out scoring.
 
 def heldout_split(dev):
-    """(80% rows, 20% rows) of the development CVs: the first fold of a StratifiedGroupKFold."""
+    """Usage: Split the development CVs: 80% to train, 20% to choose the best pass.
+    Input: dev.
+    Output: (rows to train, rows held out).
+    """
     folds = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED).split(dev, dev.family, dev.group)
     train, held = next(folds)
     return np.sort(train), np.sort(held)
 
 
 def subset_facts(facts, idx):
+    """Usage: Keep the facts of some CVs.
+    Input: facts (from prepare_details), idx (rows).
+    Output: a smaller dict.
+    """
     return {k: (v[idx] if isinstance(v, np.ndarray) else [v[i] for i in idx]) for k, v in facts.items()}
 
 
 def fetch_texts(jobs, rows, max_chars=TEXT_CHARS):
-    """{row: job text} (title + "\\n" + description without boilerplate) for the given rows, from the cache."""
+    """Usage: Read the prepared texts of some jobs.
+    Input: jobs, rows, max_chars.
+    Output: a dict of row -> text.
+    """
     wanted = np.zeros(len(jobs), bool)
     wanted[np.asarray(rows, dtype=np.int64)] = True
     return {i: t for i, t in enumerate(embed.cached_texts(jobs, max_chars)) if wanted[i]}
 
 
 def without_title(text, title):
+    """Usage: Remove the title from the start of a job text.
+    Input: text, title.
+    Output: the text.
+    """
     return text[len(title) + 1:] if text.startswith(title) else text
 
 
 class PoolEval:
-    """The held-out development CVs scored by ordering their candidate pools (the final model's 300 best jobs)
-    by a dense cosine alone."""
+    """Scores a model by letting it reorder the 300 candidates of the held-out CVs."""
 
     def __init__(self, jobs, dev, idx, judge, facts_dev):
-        self.cand = candidates.load("dev", dev)["cand"][idx].astype(np.int64)
-        self.judge = judge
-        self.rows = np.unique(self.cand)
-        self.pos = np.searchsorted(self.rows, self.cand)
-        self.facts = subset_facts(facts_dev, idx)
+        """Usage: Load the candidates and labels.
+        Input: jobs, dev, idx (held-out rows), judge, facts_dev.
+        Output: none.
+        """
+        self.cand = candidates.load("dev", dev)["cand"][idx].astype(np.int64)  # candidate jobs of each held-out CV
+        self.judge = judge  # computes the measures
+        self.rows = np.unique(self.cand)  # all candidate jobs, each listed once
+        self.pos = np.searchsorted(self.rows, self.cand)  # place of each candidate in rows
+        self.facts = subset_facts(facts_dev, idx)  # labels of the held-out CVs
         self.companies, self.postings = job_keys(jobs)
 
     def score(self, J_rows, Q):
-        """J_rows: embeddings of self.rows; Q: embeddings of the held-out CVs (both L2-normalised)."""
+        """Usage: Score a set of vectors.
+        Input: J_rows (vectors of the jobs in rows), Q (vectors of the held-out CVs).
+        Output: a dict of measures.
+        """
         recs = []
         for i in range(len(Q)):
             U = self.cand[i]
@@ -144,7 +125,11 @@ class PoolEval:
 # Training data.
 
 def job_pairs(jobs, lengths, cap=CAP_PER_TITLE, seed=SEED):
-    """A: (row a, row b, title key) with equal normalised titles and different companies."""
+    """Usage: Make the data of stage A: pairs of jobs with the same simple title from different
+    companies.
+    Input: jobs, lengths (text length of each job), cap (most pairs per title), seed.
+    Output: (first jobs, second jobs, titles, statistics).
+    """
     rng = np.random.default_rng(seed)
     companies, postings = job_keys(jobs)
     df = pd.DataFrame({"row": np.arange(len(jobs)), "key": [norm_title(t) for t in jobs.title],
@@ -176,7 +161,11 @@ def job_pairs(jobs, lengths, cap=CAP_PER_TITLE, seed=SEED):
 
 
 def cv_triplets(cvs, pool_rows, pool, judge, jobs, seed=SEED):
-    """B: (CV position in `cvs`, positive row, negative row, key, source) for development CVs only."""
+    """Usage: Make the data of stage B: a CV, a fitting job and a wrong job of another family that
+    the word model ranked high.
+    Input: cvs, pool_rows (their rows in pool), pool (from candidates.py), judge, jobs, seed.
+    Output: a table.
+    """
     rng = np.random.default_rng(seed)
     family = jobs.family.to_numpy()
     out = []
@@ -207,6 +196,10 @@ def cv_triplets(cvs, pool_rows, pool, judge, jobs, seed=SEED):
 
 
 def triplet_stats(df, cvs):
+    """Usage: Count the data of stage B.
+    Input: df (from cv_triplets), cvs.
+    Output: a dict.
+    """
     return {"triplets": int(len(df)), "cvs": int(df.cv.nunique()), "cvs_in_set": int(len(cvs)),
             "by_source": df.source.value_counts().to_dict(), "keys": int(df.key.nunique()),
             "triplets_per_cv": {"mean": round(float(df.groupby("cv").size().mean()), 2),
@@ -215,6 +208,10 @@ def triplet_stats(df, cvs):
 
 
 def cmd_data(args):
+    """Usage: Make and save the data of both stages.
+    Input: args (command line).
+    Output: none.
+    """
     jobs = load_jobs(["job_id", "title", "company_key", "family"])
     cvs = load_cvs()
     dev, test = split_cvs(cvs)
@@ -245,8 +242,11 @@ def cmd_data(args):
 
 
 def arrange(keys, batch, rng, window=32, min_batch=8):
-    """Item indices in batches of `batch`, in random order, so that no two items of a batch share a key (each item
-    goes to the oldest open batch without its key). Incomplete batches of at least `min_batch` items are kept."""
+    """Usage: Group items into batches so that no batch has the same title twice.
+    Input: keys (title of each item), batch (items per batch), rng (random generator), window (most
+    open batches), min_batch (smallest batch kept).
+    Output: a list of item numbers per batch.
+    """
     out, open_ = [], []
     for i in rng.permutation(len(keys)):
         k = keys[i]
@@ -270,7 +270,10 @@ def arrange(keys, batch, rng, window=32, min_batch=8):
 
 
 def epoch_batches(keys, batch, rng):
-    """One epoch: the batches of arrange(), in random order."""
+    """Usage: Make the batches of one pass, in random order.
+    Input: keys, batch, rng.
+    Output: a list of batches.
+    """
     batches = arrange(keys, batch, rng)
     return [batches[i] for i in rng.permutation(len(batches))]
 
@@ -278,11 +281,19 @@ def epoch_batches(keys, batch, rng):
 # Training.
 
 def lr_lambda(total, warmup=0.1):
+    """Usage: Plan the learning rate: it rises during the first 10% of the steps, then falls to 0.
+    Input: total (steps), warmup (share of rising steps).
+    Output: a function of step -> factor.
+    """
     w = max(1, int(total * warmup))
     return lambda step: min((step + 1) / w, max(0.0, (total - step) / max(1, total - w)))
 
 
 def cmd_train(args):
+    """Usage: Train one stage, and score the model after each pass.
+    Input: args (command line).
+    Output: none.
+    """
     import torch
     from sentence_transformers import SentenceTransformer
     from sentence_transformers.sentence_transformer.losses import MultipleNegativesRankingLoss
@@ -317,6 +328,10 @@ def cmd_train(args):
     cv_text = [clean_cv(x)[:CV_CHARS] for x in dev.text_title_hidden]
 
     def columns(items):
+        """Usage: Get the texts of one batch.
+        Input: items (item numbers).
+        Output: a list of texts for each side of the pair or triplet.
+        """
         if stage_b:  # (CV, positive job, hard negative job)
             return [[cv_text[cv[i]] for i in items], [texts[pos[i]] for i in items], [texts[neg[i]] for i in items]]
         # (job without its title, as a CV's title is hidden; another company's job of the same title)
@@ -342,6 +357,10 @@ def cmd_train(args):
               "versions": embed.library_versions(), "epoch_scores": [], "loss": []}
 
     def evaluate(tag):
+        """Usage: Score the model on the held-out CVs.
+        Input: tag (number of the pass).
+        Output: none (the result goes to the report).
+        """
         enc.eval()
         opt.zero_grad(set_to_none=True)
         torch.cuda.empty_cache()
@@ -399,6 +418,10 @@ def cmd_train(args):
 # Encoding all jobs and CVs.
 
 def cmd_encode(args):
+    """Usage: Turn all jobs and CVs into vectors with a trained model.
+    Input: args (command line).
+    Output: none.
+    """
     import torch
     run_dir = OUT / "runs" / args.run
     report = json.loads((run_dir / "train.json").read_text(encoding="utf-8"))
@@ -428,8 +451,10 @@ def cmd_encode(args):
 # Report: the selection table and the leakage checks.
 
 def selection_report():
-    """Every run's held-out scores (best epoch by dense nDCG@10) and settings, into summary.json ("selection"),
-    and a markdown table on screen."""
+    """Usage: Collect the scores of all runs and print a table.
+    Input: none.
+    Output: a dict for summary.json.
+    """
     rows = {}
     for f in sorted((OUT / "runs").glob("*/train.json")):
         r = json.loads(f.read_text(encoding="utf-8"))
@@ -455,7 +480,10 @@ def selection_report():
 
 
 def leakage_checks():
-    """No test CV (and no held-out CV for the 80% runs) in any B training file; A uses no CV at all."""
+    """Usage: Check that no test CV is in the training data, and no held-out CV in the 80% data.
+    Input: none.
+    Output: a dict of counts; stops with an error if a check fails.
+    """
     dev, test = split_cvs(load_cvs())
     _, held_idx = heldout_split(dev)
     held = set(dev.cv_id.iloc[held_idx])
@@ -472,6 +500,10 @@ def leakage_checks():
 
 
 def cmd_report(args):
+    """Usage: Save the table of runs and the checks.
+    Input: args (not used).
+    Output: none.
+    """
     summary = selection_report()
     summary["leakage_checks"] = leakage_checks()
     summary["versions"] = embed.library_versions()
@@ -485,6 +517,7 @@ def cmd_report(args):
 
 
 def main():
+    """Usage: Run the command given on the command line. Input: none. Output: none."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("data")

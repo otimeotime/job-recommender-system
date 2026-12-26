@@ -1,4 +1,6 @@
-"""Dropdown values, statistics for the data page (read from the data warehouse), and feedback."""
+"""Addresses for the filter lists, the statistics page and the votes of users. The statistics are
+read from the data warehouse (api/dw.py).
+"""
 from collections import Counter, defaultdict
 from datetime import timedelta
 from statistics import median, quantiles
@@ -13,20 +15,30 @@ from api.recommender import Recommender, get_recommender
 from api.schemas import Cell, Count, FeedbackIn, Meta, SalaryRange, Stats
 from pipeline.families import FAMILIES
 
-router = APIRouter(tags=["info"])
+router = APIRouter(tags=["info"])  # group of addresses for general information
 
-WORKPLACE_TYPES = ["remote", "hybrid", "onsite", "unknown"]
+WORKPLACE_TYPES = ["remote", "hybrid", "onsite", "unknown"]  # values of the workplace filter
+# values of the employment filter
 EMPLOYMENT_TYPES = ["full_time", "part_time", "full_or_part_time", "contract", "internship", "temporary", "unknown"]
+# lower limits of the bars in the salary chart, in USD
 SALARY_BUCKETS = [0, 50_000, 75_000, 100_000, 125_000, 150_000, 200_000, 250_000]
-TOP_FAMILIES, TOP_COUNTRIES = 10, 10
+TOP_FAMILIES, TOP_COUNTRIES = 10, 10  # rows shown in the two-way tables
 MIN_SALARIES = 5  # a family needs this many USD salaries to get a salary range
 
 
 def _midpoint(low, high):
+    """Usage: Get the middle of a salary range.
+    Input: low (may be empty), high.
+    Output: the middle value.
+    """
     return ((low or high) + high) / 2
 
 
 def _quartiles(values):
+    """Usage: Get the 25%, 50% and 75% points of a list.
+    Input: values (sorted).
+    Output: three numbers.
+    """
     if len(values) < 2:
         return values[0], values[0], values[0]
     q1, q2, q3 = quantiles(values, n=4)
@@ -34,7 +46,11 @@ def _quartiles(values):
 
 
 def _counts(session, column, limit=None, where=None, source=None):
-    """(value, count) pairs, largest first. Default: active rows of the jobs table."""
+    """Usage: Count jobs by the values of a column.
+    Input: session, column, limit (most rows), where (conditions, default open jobs), source (table
+    to read, default jobs).
+    Output: a list of Count, largest first.
+    """
     if where is None:
         where = (Job.is_active.is_(True),)
     # Group by position: PostgreSQL rejects repeating an expression that holds bound parameters.
@@ -49,6 +65,10 @@ def _counts(session, column, limit=None, where=None, source=None):
 
 @router.get("/meta", response_model=Meta)
 def meta(session: Session = Depends(get_session), recommender: Recommender = Depends(get_recommender)):
+    """Usage: Give the values of the filters and information about the model.
+    Input: session, recommender.
+    Output: a Meta.
+    """
     total = session.scalar(select(func.count()).select_from(Job).where(Job.is_active.is_(True)))
     demo = session.scalar(select(func.count()).select_from(Job).where(Job.source == "demo")) > 0
     countries = [c for c in _counts(session, Job.country) if c.key]
@@ -60,11 +80,18 @@ def meta(session: Session = Depends(get_session), recommender: Recommender = Dep
 
 @router.get("/stats", response_model=Stats)
 def stats(session: Session = Depends(get_session)):
-    """Read from the data warehouse (api/dw.py): the fact table joined to its dimensions."""
+    """Usage: Compute everything the statistics page shows.
+    Input: session.
+    Output: a Stats.
+    """
     P = dw.flat()
     active = P.c.is_active.is_(True)
 
     def counts(column, limit=None, where=()):
+        """Usage: Count open jobs in the warehouse.
+        Input: column, limit (most rows), where (extra conditions).
+        Output: a list of Count.
+        """
         return _counts(session, column, limit, where=(active, *where), source=P)
 
     total = session.scalar(select(func.count()).select_from(P).where(active))
@@ -117,6 +144,10 @@ def stats(session: Session = Depends(get_session)):
 
 @router.post("/feedback", status_code=201)
 def feedback(body: FeedbackIn, session: Session = Depends(get_session)):
+    """Usage: Save a vote on a recommended job.
+    Input: body (job, vote and model), session.
+    Output: {"ok": True}; raises HTTPException if the vote or job is not valid.
+    """
     if body.vote not in (1, -1):
         raise HTTPException(422, "vote phải là 1 hoặc -1")
     if session.get(Job, body.job_id) is None:

@@ -1,9 +1,6 @@
-"""FastAPI app. Run from the repo root:
-
-    uvicorn api.main:app --reload
-
-API docs at http://localhost:8000/docs. If the frontend has been built (web/dist), it is served
-at / too, so one process is enough for a demo.
+"""Start the web app. Run it with `uvicorn api.main:app --reload`; the list of addresses is then at
+http://localhost:8000/docs. If the website is built (web/dist), it is served at
+http://localhost:8000.
 """
 from contextlib import asynccontextmanager
 
@@ -19,12 +16,16 @@ from api.routers import employer, info, jobs, recommend
 
 @asynccontextmanager
 async def lifespan(app):
+    """Usage: Prepare the database and the warehouse when the server starts.
+    Input: app.
+    Output: none (the server runs at yield).
+    """
     init_db()
     dw.sync_if_needed()  # the warehouse follows the jobs table even if jobs were loaded by another tool
     yield
 
 
-app = FastAPI(title="Job Recommender API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Job Recommender API", version="0.1.0", lifespan=lifespan)  # the web application
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
 for module in (jobs, recommend, info, employer):
@@ -33,6 +34,10 @@ for module in (jobs, recommend, info, employer):
 
 @app.get("/api/health")
 def health():
+    """Usage: Tell that the server is running.
+    Input: none.
+    Output: {"ok": True}.
+    """
     return {"ok": True}
 
 
@@ -41,7 +46,10 @@ if config.FRONTEND_DIST.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        """Any other path is a page of the single-page app."""
+        """Usage: Serve a file of the website, or its main page for any other path.
+        Input: path.
+        Output: the file.
+        """
         file = config.FRONTEND_DIST / path
         if path and file.is_file() and config.FRONTEND_DIST in file.resolve().parents:
             return FileResponse(file)

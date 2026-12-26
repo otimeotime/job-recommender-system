@@ -1,21 +1,7 @@
-"""The recommender: scores every job against a CV and returns the top 10, at most two per company.
-
-A job's score is a weighted sum of similarities between the CV and the job (`weights` says which):
-
-  tfidf   cosine similarity of TF-IDF word vectors (the job title is counted `title_weight` extra times)
-  lsa     cosine similarity of LSA vectors (TruncatedSVD of the TF-IDF matrix), which also matches
-          related words that are not identical
-  family  probability that the CV and the job are in the same field: p(cv) . p(job), where p is the
-          output of a logistic-regression classifier trained on job descriptions
-  bm25    BM25 score (a retrieval-tuned TF-IDF), divided by the best job's score
-  prf     pseudo-relevance feedback: TF-IDF cosine after moving the CV vector toward the average of its
-          best-matching jobs (Rocchio), which adds words the CV implies but does not use
-  title   cosine between the job's title and the average title of the CV's best-matching jobs: a guess
-          at the role the CV fits, without ever reading the CV's own title
-  level   minus the distance between the CV's seniority (from its years of experience) and the job's
-          (from its title; a title with no seniority word counts as mid-level), 0 when the CV's is unknown
-
-Only the team's own job data is used to fit anything: no pretrained models, no outside datasets.
+"""The word model: it scores every job for a CV with a weighted sum of similarities, and returns the
+best jobs with a limit per company. The similarities are tfidf, bm25, lsa (related words), family
+(same field), prf (words of the best jobs), title and level (seniority). It learns only from our own
+job data.
 """
 import sys
 from dataclasses import dataclass, field
@@ -38,17 +24,24 @@ WEAK_SCORE = 1.0
 
 
 class CVError(ValueError):
-    """A CV the model can't match: empty, too short, or not in English (see Recommender.cv_problem)."""
+    """Error raised for a CV that is empty, too short or not in English."""
 
 
 def make_vectorizer(min_df=3):
+    """Usage: Make the word counter.
+    Input: min_df (a word must be in at least this many jobs).
+    Output: a CountVectorizer.
+    """
     # max_df drops words found in over half of all jobs ("experience", "team", "work").
     return CountVectorizer(token_pattern=TOKEN_PATTERN, stop_words="english", min_df=min_df, max_df=0.5,
                            dtype=np.float32)
 
 
 def count_words(texts, vectorizer, batch_size=20000):
-    """Word counts for an iterable of texts, transformed in batches to keep memory low."""
+    """Usage: Count the words of many texts in batches, to save memory.
+    Input: texts, vectorizer, batch_size.
+    Output: a matrix with one row per text.
+    """
     blocks, batch = [], []
     for text in texts:
         batch.append(text)
@@ -61,26 +54,39 @@ def count_words(texts, vectorizer, batch_size=20000):
 
 
 def tfidf_matrix(desc_counts, title_counts, title_weight):
-    """Fit TF-IDF on description counts plus `title_weight` copies of the title counts."""
+    """Usage: Compute the TF-IDF values of all jobs.
+    Input: desc_counts and title_counts (word counts), title_weight (extra times the title is
+    counted).
+    Output: (fitted TfidfTransformer, matrix).
+    """
     counts = desc_counts + title_weight * title_counts if title_weight else desc_counts
     tfidf = TfidfTransformer(sublinear_tf=True)
     return tfidf, tfidf.fit_transform(counts).astype(np.float32)
 
 
 def fit_lsa(X, n_components=300, seed=0):
-    """LSA components (components x words) and the jobs' LSA vectors. Components come in order of
-    importance, so the first k of them, with the vectors renormalised, are a smaller LSA (see first_components)."""
+    """Usage: Find groups of related words with LSA.
+    Input: X (TF-IDF matrix), n_components, seed.
+    Output: (components, job vectors, share of variance), most important first.
+    """
     svd = TruncatedSVD(n_components=n_components, n_iter=5, random_state=seed)
     L = svd.fit_transform(X)
     return svd.components_.astype(np.float32), L.astype(np.float32), svd.explained_variance_ratio_
 
 
 def first_components(components, L, k):
+    """Usage: Make a smaller LSA from the first components.
+    Input: components, L (job vectors), k (number to keep).
+    Output: (components, job vectors of length 1).
+    """
     return components[:k], normalize(L[:, :k]).astype(np.float32)
 
 
 def training_rows(families, companies, per_company=200, seed=0):
-    """Labelled jobs, with at most `per_company` from any one company, so large employers don't dominate."""
+    """Usage: Choose the labelled jobs that train the family classifier, with a limit per company.
+    Input: families, companies, per_company, seed.
+    Output: row numbers.
+    """
     rng = np.random.default_rng(seed)
     order = rng.permutation(len(families))
     seen, rows = {}, []
@@ -92,10 +98,11 @@ def training_rows(families, companies, per_company=200, seed=0):
 
 
 def fit_family_classifier(Xd, families, rows, C=4.0, class_weight=None):
-    """Logistic regression from description TF-IDF (no title, no department) to the job family.
-
-    Titles and departments are left out because the family labels were made from them (step J6),
-    so the classifier has to learn the field from the description text alone.
+    """Usage: Train a classifier that finds the job family from the description. The title is left
+    out, because the labels were made from it.
+    Input: Xd (TF-IDF of descriptions), families, rows (jobs to train on), C and class_weight
+    (settings).
+    Output: the classifier.
     """
     clf = LogisticRegression(C=C, max_iter=300, class_weight=class_weight)
     clf.fit(Xd[rows], families[rows])
@@ -103,8 +110,11 @@ def fit_family_classifier(Xd, families, rows, C=4.0, class_weight=None):
 
 
 def top_k(scores, companies, k=10, cap=2, postings=None):
-    """Indices of the k best jobs for each row of `scores`, with at most `cap` jobs per company. Given
-    `postings` (one id per company and title), a company's title is shown once, not once per city."""
+    """Usage: Pick the best jobs of each CV.
+    Input: scores (one row per CV), companies, k (number of jobs), cap (jobs per company), postings
+    (company and title number, so the same job in two cities is shown once).
+    Output: a list of job rows per CV.
+    """
     pool = min(POOL, scores.shape[1] - 1)
     candidates = np.argpartition(-scores, pool, axis=1)[:, :pool]
     results = []
@@ -118,6 +128,10 @@ def top_k(scores, companies, k=10, cap=2, postings=None):
 
 
 def _capped(order, companies, k, cap, postings=None):
+    """Usage: Go down a ranking and keep the jobs that respect the limits.
+    Input: order (job rows, best first), companies, k, cap, postings.
+    Output: a list of job rows.
+    """
     picked, seen, shown = [], {}, set()
     for j in order:
         c = companies[j]
@@ -132,7 +146,10 @@ def _capped(order, companies, k, cap, postings=None):
 
 
 def bm25_matrix(counts, k1=1.2, b=0.75):
-    """BM25 weight of every word in every job: idf * tf (k1 + 1) / (tf + k1 (1 - b + b * length / mean length))."""
+    """Usage: Compute the BM25 value of every word in every job.
+    Input: counts (word counts), k1 and b (BM25 settings).
+    Output: a matrix.
+    """
     counts = counts.tocsr().astype(np.float32)
     n = counts.shape[0]
     df = np.bincount(counts.indices, minlength=counts.shape[1])
@@ -146,13 +163,19 @@ def bm25_matrix(counts, k1=1.2, b=0.75):
 
 
 def _dot(q, M):
-    """q @ M.T as a dense array. Written as (M @ q.T).T so that only the small CV matrix changes format;
-    q @ M.T would convert the whole jobs matrix on every call (about 0.7 s each)."""
+    """Usage: Multiply CVs with jobs. The order of the product avoids converting the large job
+    matrix.
+    Input: q (CV matrix), M (job matrix).
+    Output: an array with one row per CV.
+    """
     return (M @ q.T.tocsr()).T.toarray()
 
 
 def _row_means(M, rows):
-    """For each row of `rows` (job indices), the mean of those rows of M, as a sparse matrix."""
+    """Usage: Average some rows of a matrix for each CV.
+    Input: M (job matrix), rows (job rows per CV).
+    Output: a matrix with one row per CV.
+    """
     n, k = rows.shape
     pick = sparse.csr_matrix((np.full(n * k, 1 / k, np.float32), rows.ravel(), np.arange(0, n * k + 1, k)),
                              shape=(n, M.shape[0]))
@@ -160,7 +183,10 @@ def _row_means(M, rows):
 
 
 def _keep_largest(M, n):
-    """Keep the n largest values of each row of a sparse matrix (pseudo-relevance feedback keeps the top words)."""
+    """Usage: Keep the largest values of each row.
+    Input: M (matrix), n (values per row).
+    Output: a matrix.
+    """
     M = M.tocsr()
     rows = []
     for i in range(M.shape[0]):
@@ -175,16 +201,18 @@ def _keep_largest(M, n):
 
 @dataclass
 class Recommender:
+    """The word model with its data and weights."""
+
     jobs: pd.DataFrame                        # what is shown for each job (no descriptions)
-    vectorizer: CountVectorizer
-    tfidf: TfidfTransformer
+    vectorizer: CountVectorizer  # counts the words of a text
+    tfidf: TfidfTransformer  # turns word counts into TF-IDF values
     X: sparse.csr_matrix                      # jobs x words, TF-IDF, rows of length 1
     lsa: np.ndarray | None = None             # LSA components x words
     L: np.ndarray | None = None               # jobs x LSA components, rows of length 1
-    classifier: LogisticRegression | None = None
+    classifier: LogisticRegression | None = None  # finds the job family from a text
     P: np.ndarray | None = None               # jobs x families, classifier probabilities
-    weights: dict = field(default_factory=lambda: {"tfidf": 1.0})
-    company_cap: int = 2
+    weights: dict = field(default_factory=lambda: {"tfidf": 1.0})  # similarity -> its weight in the sum
+    company_cap: int = 2  # most jobs shown per company
     # Second-round parts (improve.py). Plain defaults, so models saved before them still load.
     B: sparse.csr_matrix | None = None        # jobs x words, BM25 weights
     T: sparse.csr_matrix | None = None        # jobs x words, TF-IDF of the title only, rows of length 1
@@ -198,12 +226,20 @@ class Recommender:
     min_english: float = 0.5                  # share of the CV's words the vocabulary knows
 
     def __post_init__(self):
-        self.companies = pd.factorize(self.jobs.company_key)[0]
+        """Usage: Number the companies, and the pairs of company and title.
+        Input: none.
+        Output: none.
+        """
+        self.companies = pd.factorize(self.jobs.company_key)[0]  # company number of each job
+        # company and title number of each job
         self.postings = pd.factorize(self.jobs.company_key + "|" + self.jobs.title.str.lower().str.strip())[0]
 
     def cv_problem(self, text):
-        """Why a CV can't be matched, or "" if it can. The model only learned English job postings, so a CV
-        that is mostly unknown words is most likely in another language."""
+        """Usage: Check if a CV can be used. Mostly unknown words mean it is probably not in
+        English.
+        Input: text.
+        Output: the problem, or "" if there is none.
+        """
         words = content_words(clean_cv(text))
         known = sum(w in self.vectorizer.vocabulary_ for w in words)
         if words and known / len(words) < self.min_english:
@@ -215,7 +251,10 @@ class Recommender:
         return ""
 
     def allowed(self, countries=None, workplaces=None, employment=None):
-        """Which jobs pass the filters, or None with no filter. A job that doesn't state the value is left out."""
+        """Usage: Find the jobs that pass the filters. A job without a value does not pass.
+        Input: countries, workplaces, employment (values to keep, None = all).
+        Output: True or False per job, or None without filters.
+        """
         keep = None
         for column, values in (("country", countries), ("workplace_type", workplaces),
                                ("employment_type", employment)):
@@ -225,7 +264,10 @@ class Recommender:
         return keep
 
     def cv_parts(self, texts):
-        """The CV side of each similarity, for a list of CV texts."""
+        """Usage: Compute the CV side of each similarity.
+        Input: texts.
+        Output: a dict of part -> values.
+        """
         texts = [clean_cv(t) for t in texts]
         counts = self.vectorizer.transform(texts)
         q = self.tfidf.transform(counts).astype(np.float32)
@@ -239,6 +281,10 @@ class Recommender:
         return parts
 
     def available(self):
+        """Usage: List the similarities this model can compute.
+        Input: none.
+        Output: a list of names.
+        """
         names = ["tfidf"] + [n for n, m in (("lsa", self.L), ("family", self.P), ("bm25", self.B)) if m is not None]
         if self.prf_beta:
             names.append("prf")
@@ -249,8 +295,10 @@ class Recommender:
         return names
 
     def similarities(self, parts, names=None):
-        """Each similarity in `names` (default: those the weights use) as a dense (CVs x jobs) array.
-        TF-IDF is always computed: feedback starts from its best jobs."""
+        """Usage: Compute each similarity between CVs and jobs.
+        Input: parts (from cv_parts), names (default those with a weight).
+        Output: name -> array with one row per CV.
+        """
         names = set(names or [n for n, w in self.weights.items() if w])
         q = parts["tfidf"]
         out = {"tfidf": _dot(q, self.X)}
@@ -276,15 +324,20 @@ class Recommender:
         return out
 
     def combine(self, sims, weights=None):
+        """Usage: Add the similarities with their weights.
+        Input: sims (from similarities), weights (default the model's).
+        Output: an array of scores.
+        """
         weights = weights or self.weights
         return sum(w * sims[name] for name, w in weights.items() if w)
 
     def recommend(self, text, k=10, countries=None, workplaces=None, employment=None):
-        """The top k jobs for one CV text, as a table with the score and each part of it.
-
-        countries ("VN", "US", ...), workplaces ("remote", "hybrid", "onsite") and employment ("full_time",
-        "internship", ...) keep only the jobs with one of the given values; fewer than k jobs may pass.
-        Raises CVError for a CV that can't be matched (see cv_problem)."""
+        """Usage: Find the best jobs for one CV.
+        Input: text, k (number of jobs), countries, workplaces, employment (values to keep, None =
+        all).
+        Output: a table with the score and each similarity, best first; raises CVError if the CV
+        cannot be used.
+        """
         problem = self.cv_problem(text)
         if problem:
             raise CVError(problem)
@@ -303,10 +356,18 @@ class Recommender:
         return table
 
     def save(self, path):
+        """Usage: Save the model to one file.
+        Input: path.
+        Output: none.
+        """
         joblib.dump(self, path, compress=3)
 
     @staticmethod
     def load(path):
+        """Usage: Load a saved model.
+        Input: path.
+        Output: a Recommender.
+        """
         # Files saved before this code moved from model/ to recommender/hybrid/ name the class
         # model.recommender.Recommender, so that name points here while the file is read.
         added = [name for name in ("model", "model.recommender") if name not in sys.modules]

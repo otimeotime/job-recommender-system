@@ -1,11 +1,6 @@
-"""The steps from an uploaded CV to a list of jobs, each one reported as it runs.
-
-The same code serves POST /api/recommend (nobody watching) and POST /api/recommend/stream
-(the browser draws each step live). The diagram's nodes are:
-
-    web:   receive -> extract -> pii                      (here)
-    model: the recommender's own `stages`, or one "model" node if it declares none
-    web:   save                                           (here)
+"""Run all steps from an uploaded CV to a list of jobs, and report each step while it runs. The
+website draws these steps as a diagram. The steps are: receive, extract, pii, the steps of the
+model, save.
 """
 import uuid
 from contextlib import contextmanager
@@ -17,23 +12,32 @@ from api.recommender import Filters, NullProgress, Recommender
 from api.routers.jobs import load_jobs
 from api.schemas import JobSummary, RecommendResponse, ScoredJob
 
-WEB_BEFORE = [
+WEB_BEFORE = [  # steps before the model: (id, name shown, explanation shown)
     ("receive", "Nhận CV", "Nhận file PDF/TXT hoặc văn bản dán vào; chỉ giữ trong bộ nhớ."),
     ("extract", "Trích xuất văn bản", "Đọc chữ từ PDF (hoặc lấy nguyên văn bản), chuẩn hoá khoảng trắng."),
     ("pii", "Ẩn thông tin cá nhân", "Thay email, số điện thoại, đường link bằng [EMAIL], [PHONE], [URL] trước khi đưa vào mô hình."),
 ]
+# steps after the model
 WEB_AFTER = [("save", "Ghi kết quả", "Lưu mã các việc được gợi ý và điểm để đánh giá sau; không lưu nội dung CV.")]
-PII_NAMES = {"[EMAIL]": "Email", "[PHONE]": "Số điện thoại", "[URL]": "Đường link"}
+PII_NAMES = {"[EMAIL]": "Email", "[PHONE]": "Số điện thoại", "[URL]": "Đường link"}  # mark in the text -> name shown
 
 
 class Progress:
-    """Reports each step through emit(event, payload): a "running" event, then "done" or "error"."""
+    """Reports when each step starts and ends."""
 
     def __init__(self, emit):
-        self.emit = emit
+        """Usage: Store where to send the reports.
+        Input: emit (function called with an event name and its data).
+        Output: none.
+        """
+        self.emit = emit  # function that receives the reports
 
     @contextmanager
     def step(self, step_id):
+        """Usage: Report one step as running, then as done or failed.
+        Input: step_id.
+        Output: yields a dict; the step writes its result in "detail" and "facts".
+        """
         info = {"detail": "", "facts": []}
         self.emit("step", {"id": step_id, "status": "running"})
         started = perf_counter()
@@ -48,27 +52,46 @@ class Progress:
 
 
 def _ms(started):
+    """Usage: Measure the time since a step started.
+    Input: started (from perf_counter).
+    Output: milliseconds.
+    """
     return round((perf_counter() - started) * 1000, 1)
 
 
 def model_stages(recommender):
+    """Usage: List the steps of the model.
+    Input: recommender.
+    Output: its own steps, or one step called "model".
+    """
     return list(getattr(recommender, "stages", None) or [("model", "Mô hình", "Mô hình gợi ý việc làm.")])
 
 
 def _node(stage, group):
+    """Usage: Turn a step into a box of the diagram.
+    Input: stage (id, name, explanation), group ("web" or "model").
+    Output: a dict.
+    """
     sid, label, *rest = stage
     return {"id": sid, "label": label, "group": group, "hint": rest[0] if rest else ""}
 
 
 def plan(recommender):
-    """The diagram's nodes, in order."""
+    """Usage: List all boxes of the diagram.
+    Input: recommender.
+    Output: a list of dicts, in order.
+    """
     return ([_node(s, "web") for s in WEB_BEFORE] + [_node(s, "model") for s in model_stages(recommender)]
             + [_node(s, "web") for s in WEB_AFTER])
 
 
 def run(recommender: Recommender, session_factory, *, text, filename, data, filters: Filters, k,
         progress=None) -> RecommendResponse:
-    """Run every step; raises ValueError (CVError) with a user-facing message when the CV is unusable."""
+    """Usage: Run every step for one CV.
+    Input: recommender, session_factory (opens a database session), text (pasted CV) or filename and
+    data (uploaded file), filters, k (number of jobs), progress (default no reports).
+    Output: a RecommendResponse; raises CVError if the CV cannot be used.
+    """
     progress = progress or NullProgress()
     use_text = bool(text and text.strip())
 

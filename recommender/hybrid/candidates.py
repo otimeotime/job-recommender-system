@@ -1,26 +1,8 @@
 #!/usr/bin/env python3
-"""Stage 1 of the hybrid (fuse.py): for each CV, the final model's 300 best jobs.
-
-The final model (recommender.py, weights from improve.py) scores all 203,298 jobs for a CV. Its 300
-best jobs are kept with the value of every similarity for them, so that fuse.py and finetune.py can
-fuse scores over the same pool without loading the 850 MB model.
-
-  pool       the 300 best jobs by the final model's combined score, chosen and sorted exactly as
-             recommender.top_k does before the company cap (argpartition to 300, then a stable sort by
-             score), so the company cap applied to a pool in this order gives the final model's top 10
-  values     the combined score and each similarity (tfidf, bm25, lsa, family, title, level, and prf, which
-             the final weights do not use), all computed over every job before the 300 were taken; the family
-             classifier's probabilities for the CV and the CV's seniority rank
-  reference  the final model's own top 10 for the test CVs (top_k over all jobs, as report.py ranks them)
-             with every per-CV measure: the system the hybrid is compared with
-  checks     the capped pool equals top_k's top 10 for every CV (no CV needs top_k's full-sort fallback), and
-             the reference reproduces the final model's test measures in data/models/report.json
-
-Writes data/models/shared/candidates_{dev,test}.npz   the pools (format: data/models/shared/README.md)
-       data/models/compare/current_final.npz         the reference: recs + per-CV measures, test CVs
-
-    python -m recommender.hybrid.candidates  # about 5 minutes, 1.5 GB of memory for the final model
-    python -m recommender.hybrid.candidates --out DIR  # the three files in DIR instead (to check a rerun)
+"""Save the 300 best jobs of each CV under the word model, for fuse.py and finetune.py.
+Run it with `python -m recommender.hybrid.candidates` after report.py; it takes about 5 minutes. It
+writes data/models/shared/candidates_dev.npz and candidates_test.npz, and checks that the results
+match report.json.
 """
 import argparse
 import json
@@ -35,8 +17,8 @@ from recommender.hybrid.embed import COMPARE, MEASURES, log, save_compare
 from recommender.hybrid.evaluate import Judge, prepare_details
 from recommender.hybrid.recommender import POOL, _capped, top_k
 
-SHARED = MODELS / "shared"
-COMPONENTS = ["tfidf", "bm25", "lsa", "family", "title", "level", "prf"]
+SHARED = MODELS / "shared"  # folder of the saved candidates
+COMPONENTS = ["tfidf", "bm25", "lsa", "family", "title", "level", "prf"]  # similarities saved for each candidate
 BATCH = 100              # CVs scored against all jobs at once
 THREADS = 8              # BLAS threads: the lsa and family products sum in a thread-dependent order, so another
                          # count moves their values by about 1e-6 and swaps near-tied jobs in the pools
@@ -44,7 +26,10 @@ TOLERANCE = 0.0006       # the reference's means against report.json, which roun
 
 
 def build(model, cvs, split):
-    """The pool of every CV (in `cvs` order), and the final model's top 10 for each."""
+    """Usage: Find the candidates and the top 10 jobs of each CV.
+    Input: model (word model), cvs, split ("dev" or "test", for the log).
+    Output: (dict of arrays with one row per CV, list of top 10 jobs per CV).
+    """
     texts = cvs.text_title_hidden.tolist()
     out = {k: [] for k in ["cand", "base"] + COMPONENTS + ["cv_family_proba", "cv_level"]}
     recs = []
@@ -69,13 +54,20 @@ def build(model, cvs, split):
 
 
 def load(split, cvs):
-    """The saved pool of one CV set ("dev" or "test"), checked against the CVs it should hold."""
+    """Usage: Read the saved candidates.
+    Input: split ("dev" or "test"), cvs (used to check the order).
+    Output: the saved arrays.
+    """
     pool = np.load(SHARED / f"candidates_{split}.npz")
     assert pool["cv_id"].tolist() == cvs.cv_id.tolist(), f"{split}: pool CV order differs from split_cvs"
     return pool
 
 
 def main():
+    """Usage: Save the candidates of both CV sets and check them.
+    Input: none (reads the command line).
+    Output: none.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", help="write the three files to this folder instead (to check a rerun)")
     args = parser.parse_args()

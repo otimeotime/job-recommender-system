@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Full evaluation of the saved model on the test CVs: every measure in evaluate.py, with 95%
-intervals, the share of each layer (ablation), and a paired comparison of the final model with TF-IDF alone.
-
-    python -m recommender.hybrid.report  # a few minutes; writes data/models/report.json and prints a table
+"""Score the word model on the test CVs with every measure and 95% intervals, next to TF-IDF alone
+and to versions without one part. Run it with `python -m recommender.hybrid.report` (a few minutes);
+it writes data/models/report.json and prints a table.
 """
 import json
 
@@ -13,11 +12,12 @@ from recommender.hybrid.evaluate import Judge, bootstrap, paired_difference, pre
 from recommender.hybrid.experiments import run
 from recommender.hybrid.recommend import load_model
 
-MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]
+MEASURES = ["family_p10", "role_p10", "ndcg10", "mrr", "level_match", "skill_cover"]  # measures shown in the table
 RANDOM_JOBS = 300  # random jobs used to estimate the random skill cover
 
 
 def main():
+    """Usage: Score all versions and save the report. Input: none. Output: none."""
     model = load_model()
     judge = Judge(model.jobs)
     _, test = split_cvs(load_cvs())
@@ -54,6 +54,10 @@ def main():
 
 
 def print_table(report):
+    """Usage: Print the report.
+    Input: report.
+    Output: none.
+    """
     head = "| Model | " + " | ".join(MEASURES) + " | jobs covered | companies/CV |"
     print(head)
     print("|" + "---|" * (len(MEASURES) + 3))

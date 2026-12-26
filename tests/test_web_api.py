@@ -1,6 +1,5 @@
-"""Web API tests on a throwaway SQLite database filled with demo jobs.
-
-    python -m unittest tests.test_web_api
+"""Tests for the web API on a temporary database with made-up jobs. Run them with `python -m
+unittest tests.test_web_api`.
 """
 import json
 import os
@@ -8,9 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_TMP = tempfile.TemporaryDirectory()
+_TMP = tempfile.TemporaryDirectory()  # temporary folder of the test database
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{(Path(_TMP.name) / 'test.db').as_posix()}")
-os.environ["RECOMMENDER"] = "mock"
+os.environ["RECOMMENDER"] = "mock"  # use the rule-based model
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -20,6 +19,7 @@ from api.main import app  # noqa: E402
 from api.recommender import Filters, load_recommender  # noqa: E402
 from api.skills import find_skills  # noqa: E402
 
+# test CV with contact details
 CV = """Data Scientist
 [city], CA · jane.doe@example.com · +1 (415) 555-0199 · linkedin.com/in/janedoe
 Summary
@@ -31,22 +31,28 @@ Experience
 
 
 def setUpModule():
+    """Usage: Fill the test database once for all tests. Input: none. Output: none."""
     seed_demo.main(["--n", "400", "--seed", "1"])
 
 
 def tearDownModule():
+    """Usage: Close and delete the test database. Input: none. Output: none."""
     from api.db import engine
     engine.dispose()
     _TMP.cleanup()
 
 
 class SkillsAndCV(unittest.TestCase):
+    """Tests for skills.py and cv.py."""
+
     def test_skills_keep_symbols_and_skip_lookalikes(self):
+        """Usage: Check skill names such as C++ and JavaScript. Input: none. Output: none."""
         self.assertEqual(find_skills("C++, C# and .NET; Node.js; JavaScript"), {"C++", "C#", ".NET", "Node.js", "JavaScript"})
         self.assertNotIn("Java", find_skills("JavaScript only"))
         self.assertNotIn("Git", find_skills("see github.com"))
 
     def test_personal_details_removed(self):
+        """Usage: Check that contact details are replaced. Input: none. Output: none."""
         text, _ = prepare_cv(text=CV)
         self.assertNotIn("jane.doe@example.com", text)
         self.assertNotIn("555-0199", text)
@@ -54,15 +60,20 @@ class SkillsAndCV(unittest.TestCase):
         self.assertIn("[EMAIL]", text)
 
     def test_short_cv_rejected(self):
+        """Usage: Check the error for a CV that is too short. Input: none. Output: none."""
         with self.assertRaises(CVError):
             prepare_cv(text="Python")
 
 
 class MockRecommender(unittest.TestCase):
+    """Tests for the rule-based model."""
+
     def setUp(self):
-        self.rec = load_recommender("mock")
+        """Usage: Load the model. Input: none. Output: none."""
+        self.rec = load_recommender("mock")  # the model
 
     def test_family_skills_and_deterministic(self):
+        """Usage: Check the guessed family, and that results repeat. Input: none. Output: none."""
         first = self.rec.recommend(CV, Filters(), k=10)
         self.assertEqual(first.predicted_family, "Data & AI")
         self.assertIn("Python", first.cv_skills)
@@ -72,6 +83,7 @@ class MockRecommender(unittest.TestCase):
         self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_filters_and_company_cap(self):
+        """Usage: Check the filters and the limit per company. Input: none. Output: none."""
         from api.db import Job, SessionLocal
         result = self.rec.recommend(CV, Filters(country="US", workplace_type="remote"), k=20)
         with SessionLocal() as s:
@@ -82,16 +94,21 @@ class MockRecommender(unittest.TestCase):
 
 
 class Api(unittest.TestCase):
+    """Tests for the addresses of the API."""
+
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        """Usage: Start a test client once for all tests. Input: none. Output: none."""
+        cls.client = TestClient(app)  # sends requests to the app
         cls.client.__enter__()
 
     @classmethod
     def tearDownClass(cls):
+        """Usage: Stop the test client. Input: none. Output: none."""
         cls.client.__exit__(None, None, None)
 
     def test_meta_and_stats(self):
+        """Usage: Check the filter values and the statistics. Input: none. Output: none."""
         meta = self.client.get("/api/meta").json()
         self.assertTrue(meta["demo_data"])
         self.assertEqual(meta["model_name"], "mock")
@@ -106,6 +123,7 @@ class Api(unittest.TestCase):
         self.assertGreater(stats["new_last_30d"], 0)
 
     def test_search_detail_similar(self):
+        """Usage: Check the search, one job and similar jobs. Input: none. Output: none."""
         page = self.client.get("/api/jobs", params={"q": "engineer", "page_size": 5}).json()
         self.assertGreater(page["total"], 0)
         self.assertTrue(all("engineer" in j["title"].lower() for j in page["items"]))
@@ -116,6 +134,7 @@ class Api(unittest.TestCase):
         self.assertEqual(self.client.get("/api/jobs/nope").status_code, 404)
 
     def test_recommend_text_file_and_feedback(self):
+        """Usage: Check a pasted CV, a file and a vote. Input: none. Output: none."""
         r = self.client.post("/api/recommend", data={"text": CV, "k": "5", "country": ""})
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
@@ -128,6 +147,10 @@ class Api(unittest.TestCase):
         self.assertEqual(self.client.post("/api/feedback", json=dict(fb, vote=3)).status_code, 422)
 
     def _stream(self, **kwargs):
+        """Usage: Send a CV and read the events.
+        Input: kwargs (form of the request).
+        Output: a list of (event name, data).
+        """
         r = self.client.post("/api/recommend/stream", **kwargs)
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.headers["content-type"].startswith("text/event-stream"))
@@ -138,6 +161,7 @@ class Api(unittest.TestCase):
         return events
 
     def test_stream_reports_every_step(self):
+        """Usage: Check that every step is reported in order. Input: none. Output: none."""
         events = self._stream(data={"text": CV, "k": "5"})
         kinds = [e for e, _ in events]
         self.assertEqual(kinds[0], "plan")
@@ -163,6 +187,7 @@ class Api(unittest.TestCase):
         self.assertEqual(meta_nodes, nodes)
 
     def test_stream_error_marks_the_failing_step(self):
+        """Usage: Check the report of a CV that is too short. Input: none. Output: none."""
         events = self._stream(files={"file": ("cv.txt", b"too short", "text/plain")})
         self.assertEqual(events[-1][0], "error")
         failed = [p for e, p in events if e == "step" and p["status"] == "error"]
@@ -170,13 +195,20 @@ class Api(unittest.TestCase):
         self.assertIn("quá ngắn", events[-1][1]["message"])
 
     def test_model_without_stages_is_one_node(self):
+        """Usage: Check a model that does not list its steps. Input: none. Output: none."""
         from api import recommend_flow
         from api.recommender.base import RecommendResult
 
         class Plain:
-            name, version = "plain", "plain-1"
+            """A model without steps."""
+
+            name, version = "plain", "plain-1"  # name and version of the model
 
             def recommend(self, cv_text, filters, k=20):
+                """Usage: Recommend nothing.
+                Input: cv_text, filters, k (all unused).
+                Output: an empty RecommendResult.
+                """
                 return RecommendResult(None, [])
 
         self.assertEqual([n["id"] for n in recommend_flow.plan(Plain()) if n["group"] == "model"], ["model"])
@@ -189,6 +221,10 @@ class Api(unittest.TestCase):
         self.assertIn(("model", "done"), seen)
 
     def test_recommend_errors(self):
+        """Usage: Check the errors for a missing CV and a wrong file type.
+        Input: none.
+        Output: none.
+        """
         self.assertEqual(self.client.post("/api/recommend", data={}).status_code, 422)
         r = self.client.post("/api/recommend", files={"file": ("cv.docx", b"PK\x03\x04", "application/octet-stream")})
         self.assertEqual(r.status_code, 422)
@@ -199,18 +235,24 @@ if __name__ == "__main__":
 
 
 class EmployerIngest(unittest.TestCase):
-    """A posting runs the team's stages J1-J7, then lands in jobs and in the warehouse."""
+    """Tests for postings sent by employers."""
 
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        """Usage: Start a test client once for all tests. Input: none. Output: none."""
+        cls.client = TestClient(app)  # sends requests to the app
 
     def post(self, **changes):
+        """Usage: Send the example posting with some changes.
+        Input: changes (field -> new value).
+        Output: the answer of the API.
+        """
         from api.routers.employer import EXAMPLE
         body = dict(EXAMPLE, **changes)
         return self.client.post("/api/employer/jobs", json=body).json()
 
     def test_posting_is_preprocessed_and_loaded(self):
+        """Usage: Check a new posting, then an update of it. Input: none. Output: none."""
         before = self.client.get("/api/stats").json()["total_jobs"]
         out = self.post(company_name="Ingest Test Co", external_id="T-1")
         self.assertEqual(out["status"], "published", out["message"])
@@ -230,6 +272,7 @@ class EmployerIngest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/stats").json()["total_jobs"], before + 1)
 
     def test_duplicate_and_filtered_postings_are_not_loaded(self):
+        """Usage: Check that bad postings are refused. Input: none. Output: none."""
         first = self.post(company_name="Dup Test Co", external_id="A")
         self.assertEqual(first["status"], "published")
         dup = self.post(company_name="Dup Test Co", external_id="B")
@@ -242,6 +285,7 @@ class EmployerIngest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{short['job_id']}").status_code, 404)
 
     def test_file_upload_uses_the_template(self):
+        """Usage: Check a file with one good and one bad row. Input: none. Output: none."""
         template = self.client.get("/api/employer/template.csv").text.lstrip("\ufeff")
         rows = template.strip().splitlines()
         bad = rows[1].replace("Example Analytics", "", 1)  # no company name

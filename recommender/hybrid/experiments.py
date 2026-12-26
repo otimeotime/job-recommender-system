@@ -1,21 +1,8 @@
 #!/usr/bin/env python3
-"""Model experiments: each layer is added on the development CVs and kept only if it helps.
-Settings are chosen on the development CVs only; the test CVs are only ever scored, never used to choose.
-The chosen model is saved for the web app.
-
-Steps
-  1. Version 1: TF-IDF of the raw descriptions + cosine similarity, top 10 with at most 2 jobs per company
-  2. Boilerplate lines removed, and the job title counted extra times (title_weight)
-  3. Company cap: 1, 2, 3 or none
-  4. LSA (TruncatedSVD) with 100, 200 or 300 components
-  5. Job family classifier (logistic regression on description TF-IDF)
-  6. Weighted sum of the three similarities, weights chosen by grid search
-
-Writes data/models/experiments.json   every number below, for the report
-       data/models/recommender.joblib the chosen model (load with Recommender.load)
-       data/models/cache/*.npz        word counts, so a rerun skips the slow counting
-
-    python -m recommender.hybrid.experiments  # about 30-40 minutes the first time
+"""Build the word model in steps and choose its settings on the development CVs. The steps are
+TF-IDF, removal of standard lines, title weight, LSA, the family classifier and the weights of the
+sum. Run it with `python -m recommender.hybrid.experiments` (30-40 minutes); it writes
+data/models/experiments.json and recommender.joblib.
 """
 import json
 import time
@@ -31,22 +18,31 @@ from recommender.hybrid.recommender import (Recommender, count_words, first_comp
                                             fit_lsa, make_vectorizer, tfidf_matrix, top_k, training_rows)
 from recommender.hybrid.text import strip_boilerplate
 
-CACHE = MODELS / "cache"
+CACHE = MODELS / "cache"  # folder of saved word counts, to make a second run faster
 VOCAB_SAMPLE = 60000  # jobs used to build the vocabulary; counts and IDF then use all jobs
-TITLE_WEIGHTS = [0, 1, 2, 3, 5]
-CAPS = [1, 2, 3, 10]
-LSA_SIZES = [100, 200, 300]
+TITLE_WEIGHTS = [0, 1, 2, 3, 5]  # how many extra times the title is counted
+CAPS = [1, 2, 3, 10]  # limits of jobs per company
+LSA_SIZES = [100, 200, 300]  # numbers of LSA components
+# weights tried for the sum of similarities
 GRID = ([{"tfidf": 1, "lsa": l, "family": f} for l in (0, 0.25, 0.5, 1, 2) for f in (0, 0.05, 0.1, 0.2, 0.3, 0.5)]
         + [{"tfidf": 0, "lsa": 1, "family": f} for f in (0, 0.1, 0.2, 0.3, 0.5, 1)])
-STARTED = time.time()
+STARTED = time.time()  # start time, used by log()
 
 
 def log(msg):
+    """Usage: Print a message with the time since the start.
+    Input: msg.
+    Output: none.
+    """
     print(f"[{(time.time() - STARTED) / 60:5.1f} min] {msg}", flush=True)
 
 
 def run(rec, cvs, grid, cap=2, batch=100):
-    """Top 10 jobs for every CV under each weight setting; the similarities are computed once per batch."""
+    """Usage: Find the top 10 jobs of every CV for some weight settings.
+    Input: rec (Recommender), cvs, grid (list of weights), cap (jobs per company), batch (CVs at
+    once).
+    Output: for each setting, a list of jobs per CV.
+    """
     texts = cvs.text_title_hidden.tolist()
     names = {n for weights in grid for n, w in weights.items() if w}
     out = [[] for _ in grid]
@@ -58,11 +54,18 @@ def run(rec, cvs, grid, cap=2, batch=100):
 
 
 def objective(scores):
-    """What the development CVs are tuned for: both measures count, the stricter role measure as much."""
+    """Usage: Compute the value used to choose settings.
+    Input: scores (dict of measures).
+    Output: family P@10 + role P@10.
+    """
     return scores["family_p10"] + scores["role_p10"]
 
 
 def vocabulary(texts_fn, n_jobs, seed=0):
+    """Usage: Collect the words of a sample of jobs.
+    Input: texts_fn (gives all job texts), n_jobs, seed.
+    Output: a fitted CountVectorizer.
+    """
     keep = set(np.random.default_rng(seed).choice(n_jobs, VOCAB_SAMPLE, replace=False).tolist())
     vectorizer = make_vectorizer()
     vectorizer.fit([t for i, t in enumerate(texts_fn()) if i in keep])
@@ -70,6 +73,10 @@ def vocabulary(texts_fn, n_jobs, seed=0):
 
 
 def cached(name, build):
+    """Usage: Load a saved matrix, or build and save it.
+    Input: name (file name), build (function that makes it).
+    Output: the matrix.
+    """
     path = CACHE / f"{name}.npz"
     if path.exists():
         return sparse.load_npz(path).tocsr()
@@ -80,6 +87,7 @@ def cached(name, build):
 
 
 def main():
+    """Usage: Run all steps and save the model. Input: none. Output: none."""
     results = {}
     jobs = load_jobs()
     cvs = load_cvs()
@@ -95,6 +103,11 @@ def main():
     log(f"baselines: {results['baselines']}")
 
     def score(rec, name, grid=None, cap=2, on=("dev",)):
+        """Usage: Score a model on some CV sets.
+        Input: rec (Recommender), name (for the log), grid (weights), cap (jobs per company), on (CV
+        sets).
+        Output: CV set -> list of scores.
+        """
         grid = grid or [rec.weights]
         out = {}
         for s in on:
@@ -120,6 +133,10 @@ def main():
     removed = {"lines": 0, "chars_before": 0, "chars_after": 0}
 
     def stripped(stats=None):
+        """Usage: Read the descriptions without standard lines.
+        Input: stats (dict that receives the counts).
+        Output: yields one text per job.
+        """
         for d in descriptions():
             s = strip_boilerplate(d)
             if stats is not None:
