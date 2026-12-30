@@ -149,9 +149,9 @@ def feedback(body: FeedbackIn, session: Session = Depends(get_session)):
     Output: {"ok": True}; raises HTTPException if the vote or job is not valid.
     """
     if body.vote not in (1, -1):
-        raise HTTPException(422, "vote phải là 1 hoặc -1")
+        raise HTTPException(422, "vote must be 1 or -1")
     if session.get(Job, body.job_id) is None:
-        raise HTTPException(404, "Không tìm thấy công việc")
+        raise HTTPException(404, "Job not found")
     session.add(Feedback(request_id=body.request_id, job_id=body.job_id, vote=body.vote,
                          model_version=body.model_version))
     session.commit()

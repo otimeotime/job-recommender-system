@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Live diagram of the recommendation pipeline, drawn like the hub's connection map
-// ("Sơ đồ kết nối" in Tiếp nhận thông tin): node cards on a dotted canvas, joined by dashed
+// ("Connection map" in the Intake (Tiep nhan thong tin) project): node cards on a dotted canvas, joined by dashed
 // bezier wires; the wire carrying data right now glows and has particles running along it.
 // Lanes: web steps before the model, the model's own steps (swappable), web steps after.
 import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
@@ -39,8 +39,8 @@ const iconOf = (id: string) => ICONS[id] ?? IconSparkles
 
 const state = (id: string): NodeState => props.states[id] ?? { status: 'pending' }
 const fmtMs = (ms?: number) =>
-  ms == null ? '' : ms < 0.05 ? '<0,1 ms' : ms < 10 ? `${ms.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} ms` : `${Math.round(ms).toLocaleString('vi-VN')} ms`
-const STATUS_TEXT = { pending: 'Chờ', running: 'Đang chạy…', done: 'Xong', error: 'Lỗi' }
+  ms == null ? '' : ms < 0.05 ? '<0.1 ms' : ms < 10 ? `${ms.toLocaleString('en-US', { maximumFractionDigits: 1 })} ms` : `${Math.round(ms).toLocaleString('en-US')} ms`
+const STATUS_TEXT = { pending: 'Pending', running: 'Running…', done: 'Done', error: 'Error' }
 
 // ── Layout: top to bottom, one row (lane) per run of same-group nodes; cards left to right ──
 const CARD_H = 92
@@ -65,7 +65,7 @@ const lanes = computed(() => {
     if (last && last.group === n.group) last.nodes.push(n)
     else out.push({ group: n.group, nodes: [n], title: '' })
   }
-  out.forEach((l, i) => (l.title = props.laneTitles?.[l.group] ?? (l.group === 'model' ? 'Mô hình' : i === 0 ? 'Web · vào' : 'Web · ra')))
+  out.forEach((l, i) => (l.title = props.laneTitles?.[l.group] ?? (l.group === 'model' ? 'Model' : i === 0 ? 'Web · in' : 'Web · out')))
   return out
 })
 const maxCols = computed(() => Math.max(1, ...lanes.value.map((l) => l.nodes.length)))
@@ -139,7 +139,7 @@ const counts = computed(() => {
 })
 const total = computed(() => props.nodes.reduce((s, n) => s + (state(n.id).ms ?? 0), 0))
 
-// ── Fit the canvas to its container (like the hub's "vừa khung"), never above 100% ──
+// ── Fit the canvas to its container (like the hub's "fit to frame"), never above 100% ──
 let observer: ResizeObserver | null = null
 const onResize = () => (viewH.value = window.innerHeight)
 onMounted(() => {
@@ -164,7 +164,7 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
 
 <template>
   <!-- Compact: one line of chips, used once results are shown -->
-  <ol v-if="compact" class="strip" aria-label="Các bước xử lý">
+  <ol v-if="compact" class="strip" aria-label="Processing steps">
     <template v-for="n in nodes" :key="n.id">
       <li class="chip" :class="[state(n.id).status, n.group]" :title="state(n.id).detail || n.label">
         <span class="sd" />
@@ -176,7 +176,7 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
   </ol>
 
   <!-- Full: canvas with node cards and wires -->
-  <section v-else ref="canvas" class="ws" :style="{ height: `${size.h * scale}px` }" aria-label="Sơ đồ xử lý">
+  <section v-else ref="canvas" class="ws" :style="{ height: `${size.h * scale}px` }" aria-label="Processing diagram">
     <div
       class="stage"
       :style="{ width: `${size.w}px`, height: `${size.h}px`, transform: `translate(${offsetX}px, 0) scale(${scale})` }"
@@ -252,17 +252,17 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
             </template>
           </dl>
           <p v-else-if="state(n.id).detail" class="tip-detail">{{ state(n.id).detail }}</p>
-          <p v-else-if="state(n.id).status === 'pending'" class="tip-empty">Chưa chạy. Kết quả sẽ hiện ở đây khi bước này xong.</p>
+          <p v-else-if="state(n.id).status === 'pending'" class="tip-empty">Not run yet. Results appear here when this step finishes.</p>
         </div>
       </div>
     </div>
 
     <!-- Top right: summary, like the hub's status chip -->
     <div class="ws-chip">
-      <span><i class="d done" />{{ counts.done }} xong</span>
-      <span v-if="counts.running"><i class="d running" />{{ counts.running }} đang chạy</span>
-      <span v-if="counts.error"><i class="d error" />{{ counts.error }} lỗi</span>
-      <span v-if="counts.pending"><i class="d pending" />{{ counts.pending }} chờ</span>
+      <span><i class="d done" />{{ counts.done }} done</span>
+      <span v-if="counts.running"><i class="d running" />{{ counts.running }} running</span>
+      <span v-if="counts.error"><i class="d error" />{{ counts.error }} error</span>
+      <span v-if="counts.pending"><i class="d pending" />{{ counts.pending }} pending</span>
       <span v-if="total" class="mono">{{ fmtMs(total) }}</span>
     </div>
   </section>

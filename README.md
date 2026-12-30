@@ -83,6 +83,17 @@ For the real jobs, run `python -m api.load_jobs` and `python -m recommender.tfid
 
 Then open http://localhost:8000. The settings are explained in `.env.example`.
 
+### Weekly crawl
+
+`collectors/weekly.py` collects new jobs from Greenhouse and Lever once a week (no Ashby, no CVs), runs the job steps 01–08 on them, loads them into the website database, closes the Greenhouse and Lever jobs that were taken down, rebuilds the data warehouse and the TF-IDF index. The website reloads the new index by itself. Each run works in `data/weekly/<date>/`, and the two newest runs are kept. A full crawl takes several hours.
+
+```bash
+docker compose --profile crawl up -d          # with Docker: runs every Monday at 02:00 UTC
+python -m collectors.weekly --schedule        # without Docker: same schedule, keep it running
+python -m collectors.weekly                   # one run now
+python -m collectors.weekly --limit 3         # quick test with 3 boards per source
+```
+
 ### Tests
 
 ```bash

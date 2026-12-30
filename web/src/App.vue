@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Layout theo DefaultLayout của project "Tiếp nhận thông tin": thanh bên dạng rail (54px, mở rộng 212px),
-// thanh trên 48px gồm tên trang · ô tìm kiếm ở giữa · công cụ bên phải; nội dung cuộn bên trong.
+// Layout follows the DefaultLayout of the "Intake" (Tiep nhan thong tin) project: a rail sidebar (54px, 212px expanded),
+// a 48px top bar with page title · centred search box · tools on the right; content scrolls inside.
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -9,10 +9,10 @@ import {
 import { loadMeta, store, toggleTheme } from './store'
 
 const NAV = [
-  { to: '/', label: 'Gợi ý từ CV', icon: IconSparkles, exact: true },
-  { to: '/jobs', label: 'Tìm việc', icon: IconBriefcase },
-  { to: '/post', label: 'Đăng tin', icon: IconSquarePlus },
-  { to: '/stats', label: 'Thống kê', icon: IconChartBar },
+  { to: '/', label: 'Match from CV', icon: IconSparkles, exact: true },
+  { to: '/jobs', label: 'Find jobs', icon: IconBriefcase },
+  { to: '/post', label: 'Post a job', icon: IconSquarePlus },
+  { to: '/stats', label: 'Stats', icon: IconChartBar },
 ]
 
 const route = useRoute()
@@ -34,13 +34,13 @@ onMounted(loadMeta)
 <template>
   <div class="layout">
     <div class="sidebar-slot" :class="{ expanded: store.sidebarOpen }">
-      <aside class="sidebar" :class="{ expanded: store.sidebarOpen }" aria-label="Menu chính">
+      <aside class="sidebar" :class="{ expanded: store.sidebarOpen }" aria-label="Main menu">
         <header class="sidebar-header">
           <RouterLink to="/" class="brand"><span class="mark">J</span>JobMatch</RouterLink>
-          <button class="icon-btn collapse-btn" title="Thu gọn menu" aria-label="Thu gọn menu" @click="store.sidebarOpen = false">
+          <button class="icon-btn collapse-btn" title="Collapse menu" aria-label="Collapse menu" @click="store.sidebarOpen = false">
             <IconMenu2 :size="20" />
           </button>
-          <button class="brand-mini" title="Mở menu" aria-label="Mở menu" @click="store.sidebarOpen = true">
+          <button class="brand-mini" title="Open menu" aria-label="Open menu" @click="store.sidebarOpen = true">
             <span class="mark">J</span>
           </button>
         </header>
@@ -60,11 +60,11 @@ onMounted(loadMeta)
         </nav>
 
         <footer v-if="store.meta" class="sidebar-footer">
-          <div class="model" :title="`Mô hình: ${store.meta.model_version}`">
+          <div class="model" :title="`Model: ${store.meta.model_version}`">
             <span class="dot" :class="store.meta.model_name === 'mock' ? 'warn' : 'ok'" />
             <span class="fade-text model-text">
               <span class="model-name mono">{{ store.meta.model_version }}</span>
-              <span class="muted">{{ store.meta.total_jobs.toLocaleString('vi-VN') }} tin tuyển dụng</span>
+              <span class="muted">{{ store.meta.total_jobs.toLocaleString('en-US') }} job postings</span>
             </span>
           </div>
         </footer>
@@ -79,15 +79,15 @@ onMounted(loadMeta)
         </div>
         <form class="header-search" role="search" @submit.prevent="search">
           <IconSearch :size="16" class="search-icon" />
-          <input v-model="q" class="search-input" placeholder="Tìm công việc, công ty…" aria-label="Tìm công việc" />
+          <input v-model="q" class="search-input" placeholder="Search jobs, companies…" aria-label="Search jobs" />
         </form>
         <div class="header-actions">
-          <span v-if="store.meta?.demo_data" class="tag warn" title="Công ty và tin tuyển dụng đều là giả; mô hình là bản giả lập">
-            Dữ liệu demo
+          <span v-if="store.meta?.demo_data" class="tag warn" title="Companies and job postings are fake; the model is simulated">
+            Demo data
           </span>
           <button
             class="icon-btn"
-            :title="store.theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'"
+            :title="store.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
             @click="toggleTheme"
           >
             <IconSun v-if="store.theme === 'dark'" :size="18" />
@@ -109,7 +109,7 @@ onMounted(loadMeta)
 <style scoped>
 .layout { width: 100%; height: 100%; display: flex; overflow: hidden; }
 
-/* ── Thanh bên ── */
+/* ── Sidebar ── */
 .sidebar-slot { position: relative; z-index: 200; width: 54px; flex-shrink: 0; transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
 .sidebar-slot.expanded { width: 212px; }
 .sidebar {
@@ -157,7 +157,7 @@ onMounted(loadMeta)
 .model-text { display: flex; flex-direction: column; min-width: 0; font-size: 11.5px; white-space: nowrap; }
 .model-name { font-size: 12px; color: var(--app-text); }
 
-/* ── Thanh trên: 3 cột, ô tìm kiếm luôn ở giữa ── */
+/* ── Top bar: 3 columns, search box always centred ── */
 .main { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
 .app-header {
   height: 48px; flex-shrink: 0; display: grid;

@@ -196,10 +196,10 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
     res = await fetch(`/api${path}`, init)
   } catch {
-    throw new ApiError(0, 'Không kết nối được tới server. Backend đã chạy chưa?')
+    throw new ApiError(0, 'Cannot reach the server. Is the backend running?')
   }
   if (!res.ok) {
-    let message = `Lỗi ${res.status}`
+    let message = `Error ${res.status}`
     try {
       const body = await res.json()
       if (typeof body.detail === 'string') message = body.detail

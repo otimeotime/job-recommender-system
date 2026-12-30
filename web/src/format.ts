@@ -4,24 +4,24 @@ import type { JobSummary } from './api'
 export const WORKPLACE: Record<string, string> = {
   remote: 'Remote',
   hybrid: 'Hybrid',
-  onsite: 'Tại văn phòng',
-  unknown: 'Chưa rõ',
+  onsite: 'On-site',
+  unknown: 'Unknown',
 }
 
 export const EMPLOYMENT: Record<string, string> = {
-  full_time: 'Toàn thời gian',
-  part_time: 'Bán thời gian',
-  full_or_part_time: 'Toàn/bán thời gian',
-  contract: 'Hợp đồng',
-  internship: 'Thực tập',
-  temporary: 'Thời vụ',
-  unknown: 'Chưa rõ',
+  full_time: 'Full-time',
+  part_time: 'Part-time',
+  full_or_part_time: 'Full/part-time',
+  contract: 'Contract',
+  internship: 'Internship',
+  temporary: 'Temporary',
+  unknown: 'Unknown',
 }
 
-const countryNames = new Intl.DisplayNames(['vi'], { type: 'region' })
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' })
 
 export function countryName(code: string): string {
-  if (!code) return 'Không rõ'
+  if (!code) return 'Unknown'
   try {
     return countryNames.of(code) ?? code
   } catch {
@@ -45,17 +45,17 @@ function money(n: number, currency: string): string {
 export function salary(job: Pick<JobSummary, 'salary_min_year' | 'salary_max_year' | 'salary_currency'>): string {
   const { salary_min_year: lo, salary_max_year: hi, salary_currency: cur } = job
   if (hi == null && lo == null) return ''
-  if (lo != null && hi != null && lo !== hi) return `${money(lo, cur)} – ${money(hi, cur)} / năm`
-  return `${money((hi ?? lo) as number, cur)} / năm`
+  if (lo != null && hi != null && lo !== hi) return `${money(lo, cur)} – ${money(hi, cur)} / yr`
+  return `${money((hi ?? lo) as number, cur)} / yr`
 }
 
 export function timeAgo(iso: string | null): string {
   if (!iso) return ''
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)
-  if (days < 1) return 'Hôm nay'
-  if (days < 30) return `${days} ngày trước`
-  if (days < 365) return `${Math.floor(days / 30)} tháng trước`
-  return `${Math.floor(days / 365)} năm trước`
+  if (days < 1) return 'Today'
+  if (days < 30) return `${days} days ago`
+  if (days < 365) return `${Math.floor(days / 30)} mo ago`
+  return `${Math.floor(days / 365)} yr ago`
 }
 
 export function company(job: Pick<JobSummary, 'company_name' | 'company_key'>): string {

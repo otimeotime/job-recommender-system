@@ -1,15 +1,15 @@
 /* ══════════════════════════════════════════════════════════════
-   THEME TOKENS – nguồn màu duy nhất của web.
-   Theo cùng hệ thiết kế với project "Tiếp nhận thông tin": đơn sắc đen / xám / trắng,
-   màu chỉ dùng cho TRẠNG THÁI (xanh lá = tốt, vàng = cảnh báo, đỏ = lỗi).
-   • Tầng 1: token gốc (--surface-*, --ink*, --status-*…), khác nhau giữa sáng / tối.
-   • Tầng 2: token ngữ nghĩa (--app-*), chỉ trỏ về tầng 1.
-   • Theme gắn lên <html data-theme="light|dark"> (store.ts và script trong index.html).
-   • Component chỉ dùng var(--...), không viết mã màu cứng.
+   THEME TOKENS – the single source of colour for the web app.
+   Same design system as the "Intake" (Tiep nhan thong tin) project: monochrome black / grey / white,
+   colour only for STATUS (green = good, yellow = warning, red = error).
+   • Tier 1: base tokens (--surface-*, --ink*, --status-*…), differ between light / dark.
+   • Tier 2: semantic tokens (--app-*), only point to tier 1.
+   • Theme is set on <html data-theme="light|dark"> (store.ts and the script in index.html).
+   • Components only use var(--...), no hard-coded colours.
    ══════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ── Nền & chữ ── */
+  /* ── Background & text ── */
   --surface-100: #ffffff;
   --surface-200: #f4f4f4;
   --surface-300: #e6e6e6;
@@ -21,7 +21,7 @@
   --focus-ring: #525252;
   --primary: #171717;
 
-  /* ── Trạng thái (luôn kèm icon hoặc chữ) ── */
+  /* ── Status (always paired with an icon or text) ── */
   --status-info: #525252;
   --status-success: #15803d;
   --status-warning: #b45309;
@@ -33,17 +33,17 @@
   --font-sans: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 
-  /* ── Khoảng cách (bước 4px) & góc bo ── */
+  /* ── Spacing (4px steps) & radii ── */
   --radius-sm: 3px;
   --radius-md: 4px;
   --radius-lg: 6px;
   --radius-pill: 999px;
 
-  /* ══ Tầng 2: token ngữ nghĩa ══ */
-  --app-chrome: #fafafa; /* sidebar + thanh trên */
-  --app-bg: var(--surface-200); /* nền trang (xám nhạt để thẻ trắng nổi lên) */
-  --app-surface: var(--surface-100); /* thẻ, popup */
-  --app-surface-2: var(--surface-200); /* thead, thanh công cụ */
+  /* ══ Tier 2: semantic tokens ══ */
+  --app-chrome: #fafafa; /* sidebar + top bar */
+  --app-bg: var(--surface-200); /* page background (light grey so white cards stand out) */
+  --app-surface: var(--surface-100); /* cards, popups */
+  --app-surface-2: var(--surface-200); /* thead, toolbars */
   --app-surface-hover: var(--surface-300);
   --app-input-bg: var(--surface-300);
   --app-overlay: rgba(15, 21, 27, 0.35);
@@ -106,7 +106,7 @@
   --app-primary-text: #f2f2f2;
   --app-on-primary: #0a0a0a;
 
-  /* Không dùng viền: các khối tách nhau bằng màu nền */
+  /* No borders: blocks are separated by background colour */
   --line: transparent;
   --line-strong: transparent;
 

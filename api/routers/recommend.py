@@ -60,9 +60,9 @@ def cv_input(
         limit = int(config.MAX_UPLOAD_MB * 1024 * 1024)
         data = file.file.read(limit + 1)
         if len(data) > limit:
-            raise HTTPException(413, f"File lớn hơn {config.MAX_UPLOAD_MB:g} MB")
+            raise HTTPException(413, f"File is larger than {config.MAX_UPLOAD_MB:g} MB")
     if not data and not (text and text.strip()):
-        raise HTTPException(422, "Hãy tải lên file CV hoặc dán nội dung CV")
+        raise HTTPException(422, "Please upload a CV file or paste your CV text")
     filters = Filters(country=_blank_to_none(country), workplace_type=_blank_to_none(workplace_type),
                       employment_type=_blank_to_none(employment_type), family=_blank_to_none(family),
                       min_salary=min_salary or None)
@@ -126,7 +126,7 @@ def recommend_stream(inp: CVInput = Depends(cv_input), recommender: Recommender 
             emit("error", {"message": str(e)})
         except Exception:
             log.exception("recommendation failed")
-            emit("error", {"message": "Lỗi máy chủ khi gợi ý. Thử lại sau."})
+            emit("error", {"message": "Server error while recommending. Please try again later."})
         finally:
             events.put(None)
 

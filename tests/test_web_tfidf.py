@@ -97,7 +97,7 @@ class TfidfOnTheWebsite(unittest.TestCase):
 
     def test_refused_cvs(self):
         """Usage: Check the errors for short and non-English CVs. Input: none. Output: none."""
-        for text, error in (("python sql", "quá ngắn"), ("Kế toán viên, lập báo cáo tài chính. " + CV, "tiếng Anh")):
+        for text, error in (("python sql", "too short"), ("Kế toán viên, lập báo cáo tài chính. " + CV, "English")):
             with self.assertRaisesRegex(CVError, error):
                 self.model.recommend(text, Filters())
 

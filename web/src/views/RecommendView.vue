@@ -33,8 +33,8 @@ const flowNodes = computed(() => (store.flow.nodes.length ? store.flow.nodes : s
 
 function pick(file: File | undefined | null) {
   if (!file) return
-  if (!/\.(pdf|txt)$/i.test(file.name)) return toast('Chỉ nhận file PDF hoặc TXT', true)
-  if (file.size > MAX_MB * 1024 * 1024) return toast(`File lớn hơn ${MAX_MB} MB`, true)
+  if (!/\.(pdf|txt)$/i.test(file.name)) return toast('Only PDF or TXT files are accepted', true)
+  if (file.size > MAX_MB * 1024 * 1024) return toast(`File is larger than ${MAX_MB} MB`, true)
   store.cvFile = file
 }
 
@@ -104,7 +104,7 @@ async function submit() {
   }
   if (store.flow.status === 'running') {
     store.flow.status = 'error'
-    error.value = (streamError as Error | null)?.message ?? 'Kết nối bị ngắt trước khi có kết quả'
+    error.value = (streamError as Error | null)?.message ?? 'Connection dropped before results arrived'
   }
   loading.value = false
 }
@@ -128,7 +128,7 @@ async function vote(jobId: string, value: 1 | -1) {
   store.votes[jobId] = value
   try {
     await api.feedback({ request_id: store.result.request_id, job_id: jobId, vote: value, model_version: store.result.model_version })
-    toast('Đã ghi nhận phản hồi')
+    toast('Feedback recorded')
   } catch (e) {
     if (before) store.votes[jobId] = before
     else delete store.votes[jobId]
@@ -153,8 +153,8 @@ function reset() {
     <div class="page-inner layout">
       <section class="card input-card">
         <div class="segmented block" role="tablist">
-          <button :class="{ active: mode === 'file' }" role="tab" @click="mode = 'file'">Tải file</button>
-          <button :class="{ active: mode === 'text' }" role="tab" @click="mode = 'text'">Dán nội dung</button>
+          <button :class="{ active: mode === 'file' }" role="tab" @click="mode = 'file'">Upload file</button>
+          <button :class="{ active: mode === 'text' }" role="tab" @click="mode = 'text'">Paste text</button>
         </div>
 
         <div
@@ -173,25 +173,25 @@ function reset() {
           <template v-if="store.cvFile">
             <IconFileText :size="30" :stroke-width="1.5" />
             <b class="file-name">{{ store.cvFile.name }}</b>
-            <span class="muted small">{{ (store.cvFile.size / 1024).toFixed(0) }} KB · bấm hoặc kéo file khác để đổi</span>
+            <span class="muted small">{{ (store.cvFile.size / 1024).toFixed(0) }} KB · click or drop another file to replace</span>
           </template>
           <template v-else>
             <IconUpload :size="30" :stroke-width="1.5" />
-            <span>Kéo thả CV vào đây hoặc <u>chọn file</u></span>
-            <span class="muted small">PDF hoặc TXT, tối đa {{ MAX_MB }} MB</span>
+            <span>Drop your CV here or <u>choose a file</u></span>
+            <span class="muted small">PDF or TXT, up to {{ MAX_MB }} MB</span>
           </template>
         </div>
 
-        <label v-else class="field-label"><span>Nội dung CV</span>
-          <textarea v-model="store.cvText" class="textarea" rows="10" maxlength="50000" placeholder="Dán nội dung CV vào đây…" />
-          <small class="counter mono">{{ store.cvText.length.toLocaleString('vi-VN') }} ký tự</small>
+        <label v-else class="field-label"><span>CV text</span>
+          <textarea v-model="store.cvText" class="textarea" rows="10" maxlength="50000" placeholder="Paste your CV text here…" />
+          <small class="counter mono">{{ store.cvText.length.toLocaleString('en-US') }} characters</small>
         </label>
 
-        <h2>Bộ lọc <small class="muted">(không bắt buộc)</small></h2>
+        <h2>Filters <small class="muted">(optional)</small></h2>
         <FilterFields v-model="store.filters" vertical />
 
         <button class="btn primary lg block" :disabled="!canSubmit || loading" @click="submit">
-          {{ loading ? 'Đang gợi ý…' : 'Gợi ý việc làm' }}
+          {{ loading ? 'Matching…' : 'Find matching jobs' }}
         </button>
       </section>
 
@@ -199,13 +199,13 @@ function reset() {
         <div class="flow">
           <div v-if="store.flow.status === 'done' && store.result" class="flow-bar">
             <button v-if="!showResults" class="btn primary" @click="openResults">
-              <IconArrowDown :size="16" /> Xem kết quả · {{ store.result.items.length }} việc
+              <IconArrowDown :size="16" /> View results · {{ store.result.items.length }} jobs
             </button>
             <button v-else class="btn ghost sm" @click="showFlow = !showFlow">
-              {{ showFlow ? 'Thu gọn quy trình' : 'Xem chi tiết quy trình' }}
+              {{ showFlow ? 'Hide pipeline' : 'Show pipeline details' }}
             </button>
           </div>
-          <!-- once the results are open the diagram is hidden; "Xem chi tiết quy trình" brings it back -->
+          <!-- once the results are open the diagram is hidden; "Show pipeline details" brings it back -->
           <PipelineDiagram
             v-if="!showResults || showFlow"
             :nodes="flowNodes"
@@ -220,22 +220,22 @@ function reset() {
           <div class="card summary">
             <div class="summary-head">
               <div>
-                <div class="muted small">Ngành đoán từ CV</div>
-                <div class="family">{{ store.result.predicted_family ?? 'Chưa xác định' }}</div>
+                <div class="muted small">Job family predicted from CV</div>
+                <div class="family">{{ store.result.predicted_family ?? 'Undetermined' }}</div>
               </div>
-              <button class="btn ghost sm" @click="reset"><IconRefresh :size="15" /> Làm lại</button>
+              <button class="btn ghost sm" @click="reset"><IconRefresh :size="15" /> Start over</button>
             </div>
             <div v-if="store.result.cv_skills.length" class="skills">
-              <span class="muted small">Kỹ năng tìm thấy</span>
+              <span class="muted small">Skills found</span>
               <span v-for="s in store.result.cv_skills" :key="s" class="tag">{{ s }}</span>
             </div>
             <div v-for="w in store.result.warnings" :key="w" class="notice"><IconAlertTriangle :size="18" />{{ w }}</div>
           </div>
 
-          <div v-if="!store.result.items.length" class="state">Không có công việc nào khớp bộ lọc. Thử bỏ bớt bộ lọc.</div>
+          <div v-if="!store.result.items.length" class="state">No jobs match the filters. Try removing some filters.</div>
           <template v-else>
             <p class="muted small count">
-              {{ store.result.items.length }} gợi ý · đang xem {{ (resultPage - 1) * PAGE_SIZE + 1 }}–{{ Math.min(resultPage * PAGE_SIZE, store.result.items.length) }} · mô hình <span class="mono">{{ store.result.model_version }}</span>
+              {{ store.result.items.length }} matches · showing {{ (resultPage - 1) * PAGE_SIZE + 1 }}–{{ Math.min(resultPage * PAGE_SIZE, store.result.items.length) }} · model <span class="mono">{{ store.result.model_version }}</span>
             </p>
             <JobCard
               v-for="item in pagedItems"

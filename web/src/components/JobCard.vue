@@ -30,8 +30,8 @@ const pct = computed(() => (props.score == null ? null : Math.round(props.score 
           <span v-if="job.posted_at && !compact" class="dim"><IconClock :size="14" />{{ timeAgo(job.posted_at) }}</span>
         </div>
       </div>
-      <div v-if="pct != null" class="score" :title="`Điểm phù hợp: ${score}`">
-        <b class="mono">{{ pct }}%</b><span>phù hợp</span>
+      <div v-if="pct != null" class="score" :title="`Match score: ${score}`">
+        <b class="mono">{{ pct }}%</b><span>match</span>
       </div>
     </div>
 
@@ -48,12 +48,12 @@ const pct = computed(() => (props.score == null ? null : Math.round(props.score 
     </div>
 
     <div v-if="showFeedback" class="feedback">
-      <span class="muted">Gợi ý này có phù hợp không?</span>
-      <button class="btn sm" :class="{ on: vote === 1 }" title="Phù hợp" :aria-pressed="vote === 1" @click="emit('vote', 1)">
-        <IconThumbUp :size="15" /> Có
+      <span class="muted">Is this a good match?</span>
+      <button class="btn sm" :class="{ on: vote === 1 }" title="Good match" :aria-pressed="vote === 1" @click="emit('vote', 1)">
+        <IconThumbUp :size="15" /> Yes
       </button>
-      <button class="btn sm" :class="{ on: vote === -1 }" title="Không phù hợp" :aria-pressed="vote === -1" @click="emit('vote', -1)">
-        <IconThumbDown :size="15" /> Không
+      <button class="btn sm" :class="{ on: vote === -1 }" title="Not a match" :aria-pressed="vote === -1" @click="emit('vote', -1)">
+        <IconThumbDown :size="15" /> No
       </button>
     </div>
   </article>

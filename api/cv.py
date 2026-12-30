@@ -28,14 +28,14 @@ def extract_text(filename, data):
             with pdfplumber.open(io.BytesIO(data)) as pdf:
                 return "\n".join(page.extract_text() or "" for page in pdf.pages), len(pdf.pages)
         except Exception as e:  # pdfplumber raises several types for broken files
-            raise CVError("Không đọc được file PDF. File có thể bị hỏng hoặc có mật khẩu.") from e
+            raise CVError("Could not read the PDF. The file may be damaged or password-protected.") from e
     if name.endswith((".txt", ".md")) or not name:
         for encoding in ("utf-8", "utf-16", "cp1252"):
             try:
                 return data.decode(encoding), None
             except UnicodeDecodeError:
                 continue
-    raise CVError("Chỉ nhận file PDF hoặc TXT.")
+    raise CVError("Only PDF or TXT files are accepted.")
 
 
 def scrub(text):
@@ -57,10 +57,10 @@ def check_length(cleaned, from_pdf=False):
     """
     if len(cleaned) < MIN_CHARS:
         if from_pdf:
-            raise CVError("PDF gần như không có chữ (có thể là ảnh scan). Hãy dán nội dung CV vào ô văn bản.")
-        raise CVError(f"CV quá ngắn: cần ít nhất {MIN_CHARS} ký tự.")
+            raise CVError("The PDF has almost no text (it may be a scanned image). Please paste your CV into the text box.")
+        raise CVError(f"CV is too short: at least {MIN_CHARS} characters are needed.")
     if len(cleaned) > MAX_CHARS:
-        return cleaned[:MAX_CHARS], [f"CV dài hơn {MAX_CHARS:,} ký tự nên chỉ dùng phần đầu."]
+        return cleaned[:MAX_CHARS], [f"CV is longer than {MAX_CHARS:,} characters, so only the first part is used."]
     return cleaned, []
 
 

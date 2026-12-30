@@ -10,13 +10,13 @@ import { EMPLOYMENT, WORKPLACE } from '../format'
 import { toast } from '../store'
 
 const STATUS: Record<SubmissionStatus, { text: string; tone: string }> = {
-  published: { text: 'Đã đăng', tone: 'ok' },
-  updated: { text: 'Đã cập nhật', tone: 'ok' },
-  duplicate: { text: 'Trùng tin', tone: 'warn' },
-  rejected: { text: 'Bị loại', tone: 'bad' },
-  invalid: { text: 'Sai dữ liệu', tone: 'bad' },
-  error: { text: 'Lỗi', tone: 'bad' },
-  processing: { text: 'Đang xử lý', tone: '' },
+  published: { text: 'Published', tone: 'ok' },
+  updated: { text: 'Updated', tone: 'ok' },
+  duplicate: { text: 'Duplicate', tone: 'warn' },
+  rejected: { text: 'Rejected', tone: 'bad' },
+  invalid: { text: 'Invalid', tone: 'bad' },
+  error: { text: 'Error', tone: 'bad' },
+  processing: { text: 'Processing', tone: '' },
 }
 const EMPTY: JobPost = {
   company_name: '', title: '', description: '', location: '', country: '', workplace_type: '', employment_type: '',
@@ -32,7 +32,7 @@ const EXAMPLE: JobPost = {
     'Requirements: 4+ years of experience with SQL and Python, statistics, and clear communication with non-technical stakeholders.',
 }
 const EMPLOYMENT_INPUT = ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary']
-const PERIODS = { year: 'năm', month: 'tháng', week: 'tuần', day: 'ngày', hour: 'giờ' }
+const PERIODS = { year: 'year', month: 'month', week: 'week', day: 'day', hour: 'hour' }
 
 const mode = ref<'form' | 'file'>('form')
 const form = reactive<JobPost>({ ...EMPTY })
@@ -92,7 +92,7 @@ async function submit() {
 
 function pick(f: File | undefined | null) {
   if (!f) return
-  if (!/\.(csv|json)$/i.test(f.name)) return toast('Chỉ nhận file CSV hoặc JSON', true)
+  if (!/\.(csv|json)$/i.test(f.name)) return toast('Only CSV or JSON files are accepted', true)
   file.value = f
 }
 
@@ -101,7 +101,7 @@ function onDrop(e: DragEvent) {
   pick(e.dataTransfer?.files[0])
 }
 
-const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '')
+const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }) : '')
 const countText = (b: BatchResult) =>
   Object.entries(b.counts).map(([k, n]) => `${n} ${STATUS[k as SubmissionStatus]?.text.toLowerCase() ?? k}`).join(' · ')
 </script>
@@ -112,51 +112,51 @@ const countText = (b: BatchResult) =>
       <!-- Left: the posting -->
       <section class="card input-card">
         <div class="segmented block" role="tablist">
-          <button :class="{ active: mode === 'form' }" role="tab" @click="mode = 'form'">Nhập form</button>
-          <button :class="{ active: mode === 'file' }" role="tab" @click="mode = 'file'">Tải file</button>
+          <button :class="{ active: mode === 'form' }" role="tab" @click="mode = 'form'">Form</button>
+          <button :class="{ active: mode === 'file' }" role="tab" @click="mode = 'file'">Upload file</button>
         </div>
 
         <template v-if="mode === 'form'">
           <div class="row-between">
-            <h2>Thông tin tin tuyển dụng</h2>
-            <button class="btn ghost sm" type="button" @click="Object.assign(form, EXAMPLE)">Điền ví dụ</button>
+            <h2>Job posting details</h2>
+            <button class="btn ghost sm" type="button" @click="Object.assign(form, EXAMPLE)">Fill example</button>
           </div>
-          <label class="field-label"><span>Công ty <b class="req">*</b></span>
-            <input v-model="form.company_name" class="input" maxlength="200" placeholder="Tên công ty" />
+          <label class="field-label"><span>Company <b class="req">*</b></span>
+            <input v-model="form.company_name" class="input" maxlength="200" placeholder="Company name" />
           </label>
-          <label class="field-label"><span>Tiêu đề <b class="req">*</b></span>
-            <input v-model="form.title" class="input" maxlength="300" placeholder="Ví dụ: Data Engineer" />
+          <label class="field-label"><span>Title <b class="req">*</b></span>
+            <input v-model="form.title" class="input" maxlength="300" placeholder="e.g. Data Engineer" />
           </label>
-          <label class="field-label"><span>Mô tả công việc <b class="req">*</b> <small>(tiếng Anh, từ 200 ký tự)</small></span>
-            <textarea v-model="form.description" class="textarea" rows="8" maxlength="60000" placeholder="Nhiệm vụ, yêu cầu, quyền lợi…" />
-            <small class="counter mono">{{ form.description.length.toLocaleString('vi-VN') }} ký tự</small>
+          <label class="field-label"><span>Job description <b class="req">*</b> <small>(in English, 200+ characters)</small></span>
+            <textarea v-model="form.description" class="textarea" rows="8" maxlength="60000" placeholder="Responsibilities, requirements, benefits…" />
+            <small class="counter mono">{{ form.description.length.toLocaleString('en-US') }} characters</small>
           </label>
           <div class="two">
-            <label class="field-label"><span>Địa điểm</span>
+            <label class="field-label"><span>Location</span>
               <input v-model="form.location" class="input" placeholder="Austin, TX" />
             </label>
-            <label class="field-label"><span>Quốc gia</span>
-              <input v-model="form.country" class="input" placeholder="US hoặc United States" />
+            <label class="field-label"><span>Country</span>
+              <input v-model="form.country" class="input" placeholder="US or United States" />
             </label>
           </div>
           <div class="two">
-            <label class="field-label"><span>Hình thức</span>
+            <label class="field-label"><span>Workplace</span>
               <select v-model="form.workplace_type" class="select">
-                <option value="">Không nêu</option>
+                <option value="">Not specified</option>
                 <option v-for="k in ['remote', 'hybrid', 'onsite']" :key="k" :value="k">{{ WORKPLACE[k] }}</option>
               </select>
             </label>
-            <label class="field-label"><span>Loại hợp đồng</span>
+            <label class="field-label"><span>Employment type</span>
               <select v-model="form.employment_type" class="select">
-                <option value="">Không nêu</option>
+                <option value="">Not specified</option>
                 <option v-for="k in EMPLOYMENT_INPUT" :key="k" :value="k">{{ k }}</option>
               </select>
             </label>
           </div>
-          <label class="field-label"><span>Lương <small>(không bắt buộc)</small></span>
+          <label class="field-label"><span>Salary <small>(optional)</small></span>
             <div class="salary">
-              <input v-model.number="form.salary_min" class="input" type="number" min="0" placeholder="Từ" />
-              <input v-model.number="form.salary_max" class="input" type="number" min="0" placeholder="Đến" />
+              <input v-model.number="form.salary_min" class="input" type="number" min="0" placeholder="From" />
+              <input v-model.number="form.salary_max" class="input" type="number" min="0" placeholder="To" />
               <input v-model="form.salary_currency" class="input cur" maxlength="8" />
               <select v-model="form.salary_period" class="select">
                 <option v-for="(t, k) in PERIODS" :key="k" :value="k">/ {{ t }}</option>
@@ -164,14 +164,14 @@ const countText = (b: BatchResult) =>
             </div>
           </label>
           <div class="two">
-            <label class="field-label"><span>Phòng ban</span>
+            <label class="field-label"><span>Department</span>
               <input v-model="form.department" class="input" placeholder="Analytics" />
             </label>
-            <label class="field-label"><span>Mã tin <small>(gửi lại để sửa)</small></span>
+            <label class="field-label"><span>Posting ID <small>(resubmit to edit)</small></span>
               <input v-model="form.external_id" class="input" placeholder="DA-2026-01" />
             </label>
           </div>
-          <label class="field-label"><span>Link ứng tuyển</span>
+          <label class="field-label"><span>Application link</span>
             <input v-model="form.url" class="input" placeholder="https://…" />
           </label>
         </template>
@@ -192,22 +192,22 @@ const countText = (b: BatchResult) =>
             <template v-if="file">
               <IconFileText :size="30" :stroke-width="1.5" />
               <b class="file-name">{{ file.name }}</b>
-              <span class="muted small">{{ (file.size / 1024).toFixed(0) }} KB · bấm hoặc kéo file khác để đổi</span>
+              <span class="muted small">{{ (file.size / 1024).toFixed(0) }} KB · click or drop another file to replace</span>
             </template>
             <template v-else>
               <IconUpload :size="30" :stroke-width="1.5" />
-              <span>Kéo thả file vào đây hoặc <u>chọn file</u></span>
-              <span class="muted small">CSV hoặc JSON, tối đa 500 tin</span>
+              <span>Drop a file here or <u>choose a file</u></span>
+              <span class="muted small">CSV or JSON, up to 500 postings</span>
             </template>
           </div>
-          <a class="btn ghost sm template" href="/api/employer/template.csv" download><IconDownload :size="15" /> Tải file CSV mẫu</a>
+          <a class="btn ghost sm template" href="/api/employer/template.csv" download><IconDownload :size="15" /> Download CSV template</a>
           <p class="muted small cols">
-            Cột: <span v-for="f in plan?.fields ?? []" :key="f" class="mono">{{ f }}</span>
+            Columns: <span v-for="f in plan?.fields ?? []" :key="f" class="mono">{{ f }}</span>
           </p>
         </template>
 
         <button class="btn primary lg block" :disabled="!canSubmit || busy" @click="submit">
-          {{ busy ? 'Đang xử lý…' : mode === 'form' ? 'Đăng tin' : 'Tải lên và xử lý' }}
+          {{ busy ? 'Processing…' : mode === 'form' ? 'Post job' : 'Upload and process' }}
         </button>
       </section>
 
@@ -221,18 +221,18 @@ const countText = (b: BatchResult) =>
           <span class="muted">· {{ selected.company_name }}</span>
           <span class="outcome-msg">{{ selected.message }}</span>
           <RouterLink v-if="['published', 'updated'].includes(selected.status)" class="btn ghost sm" :to="`/jobs/${encodeURIComponent(selected.job_id)}`">
-            Xem tin
+            View job
           </RouterLink>
         </div>
 
         <div v-if="batch" class="card">
           <div class="row-between">
-            <h2>Kết quả file · {{ batch.total }} tin</h2>
+            <h2>File results · {{ batch.total }} postings</h2>
             <span class="muted small">{{ countText(batch) }}</span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>#</th><th>Tiêu đề</th><th>Công ty</th><th>Kết quả</th><th>Chi tiết</th></tr></thead>
+              <thead><tr><th>#</th><th>Title</th><th>Company</th><th>Result</th><th>Details</th></tr></thead>
               <tbody>
                 <tr v-for="(s, i) in batch.items" :key="i">
                   <td class="mono muted">{{ i + 1 }}</td>
@@ -248,13 +248,13 @@ const countText = (b: BatchResult) =>
 
         <div class="card">
           <div class="row-between">
-            <h2>Tin đã gửi gần đây</h2>
-            <span class="muted small">{{ history.total.toLocaleString('vi-VN') }} lần gửi</span>
+            <h2>Recent submissions</h2>
+            <span class="muted small">{{ history.total.toLocaleString('en-US') }} submissions</span>
           </div>
-          <div v-if="!history.items.length" class="state">Chưa có tin nào. Thử bấm “Điền ví dụ” rồi “Đăng tin”.</div>
+          <div v-if="!history.items.length" class="state">No postings yet. Try “Fill example”, then “Post job”.</div>
           <div v-else class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Thời gian</th><th>Tiêu đề</th><th>Công ty</th><th>Kết quả</th><th>Chi tiết</th></tr></thead>
+              <thead><tr><th>Time</th><th>Title</th><th>Company</th><th>Result</th><th>Details</th></tr></thead>
               <tbody>
                 <tr v-for="s in history.items" :key="s.id ?? s.title">
                   <td class="mono muted nowrap">{{ fmtTime(s.created_at) }}</td>

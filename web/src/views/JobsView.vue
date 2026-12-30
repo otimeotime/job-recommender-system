@@ -68,22 +68,22 @@ onMounted(load)
         <form class="search-row" @submit.prevent="search">
           <div class="search-box">
             <IconSearch :size="18" class="icon" />
-            <input v-model="q" class="input lg" placeholder="Ví dụ: data engineer, product designer, nurse…" aria-label="Từ khoá" />
+            <input v-model="q" class="input lg" placeholder="e.g. data engineer, product designer, nurse…" aria-label="Keywords" />
           </div>
-          <button class="btn primary lg" type="submit">Tìm</button>
+          <button class="btn primary lg" type="submit">Search</button>
         </form>
         <FilterFields v-model="filters" />
       </section>
 
       <div class="list-head">
         <span class="muted">
-          <template v-if="data"><b class="mono total">{{ data.total.toLocaleString('vi-VN') }}</b> công việc</template>
+          <template v-if="data"><b class="mono total">{{ data.total.toLocaleString('en-US') }}</b> jobs</template>
         </span>
-        <label class="sort muted small">Sắp xếp
+        <label class="sort muted small">Sort
           <select v-model="sort" class="select">
-            <option value="newest">Mới nhất</option>
-            <option value="salary">Lương cao nhất</option>
-            <option value="title">Theo tên A–Z</option>
+            <option value="newest">Newest</option>
+            <option value="salary">Highest salary</option>
+            <option value="title">Title A–Z</option>
           </select>
         </label>
       </div>
@@ -92,7 +92,7 @@ onMounted(load)
       <div v-else class="list" :class="{ loading }">
         <div v-if="!data && loading" class="card skeleton"><i v-for="n in 8" :key="n" /></div>
         <JobCard v-for="job in data?.items ?? []" :key="job.job_id" :job="job" />
-        <div v-if="data && !data.items.length" class="state">Không có kết quả. Thử từ khoá khác hoặc bỏ bớt bộ lọc.</div>
+        <div v-if="data && !data.items.length" class="state">No results. Try other keywords or remove some filters.</div>
       </div>
 
       <Pager v-if="data" v-model="page" :total="data.total" :page-size="PAGE_SIZE" />

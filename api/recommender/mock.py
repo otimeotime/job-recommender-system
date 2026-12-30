@@ -39,15 +39,15 @@ def explain_family(cv_text):
     for i, line in enumerate(lines[:8]):
         family, matched = family_of(line)
         if family:
-            return family, [("Ngành", family), ("Căn cứ", f"dòng {i + 1} của CV: “{line}”"),
-                            ("Khớp luật", f"chứa “{matched.lower()}” → {family}"),
-                            ("Cách đoán", "luật tiêu đề của nhóm (pipeline/families.py) trên 8 dòng đầu")]
+            return family, [("Family", family), ("Based on", f"CV line {i + 1}: \"{line}\""),
+                            ("Rule match", f"contains \"{matched.lower()}\" → {family}"),
+                            ("Method", "team title rules (pipeline/families.py) on the first 8 lines")]
     votes = Counter(f for f, _ in map(family_of, lines) if f)
     if not votes:
-        return None, [("Ngành", "không xác định"), ("Lý do", "không dòng nào khớp luật ngành nghề")]
+        return None, [("Family", "unknown"), ("Reason", "no line matches a job family rule")]
     family, n = votes.most_common(1)[0]
-    return family, [("Ngành", family), ("Căn cứ", f"{n} dòng trong CV khớp ngành này, nhiều nhất"),
-                    ("Các ngành khác", ", ".join(f"{f} ({c})" for f, c in votes.most_common(4)[1:]) or "không có")]
+    return family, [("Family", family), ("Based on", f"{n} CV lines match this family, the most of any"),
+                    ("Other families", ", ".join(f"{f} ({c})" for f, c in votes.most_common(4)[1:]) or "none")]
 
 
 def title_words(title):
@@ -64,11 +64,11 @@ class MockRecommender:
     name = "mock"  # name shown on the website
     version = "mock-0.1"  # version saved with each result
     stages = [  # steps for the diagram: (id, name shown, explanation shown)
-        ("family", "Đoán ngành", "Đoán nhóm ngành nghề của CV (1 trong 19 nhóm, vd. Data & AI) từ dòng tiêu đề."),
-        ("skills", "Trích kỹ năng", "Tìm các kỹ năng (Python, SQL, AWS…) có trong CV theo từ điển kỹ năng."),
-        ("retrieve", "Lọc ứng viên", f"Lấy tối đa {CANDIDATES:,} tin còn hạn khớp bộ lọc, ưu tiên cùng ngành, mới nhất."),
-        ("score", "Chấm điểm", "Điểm = 0,55 × trùng kỹ năng + 0,30 × cùng ngành + 0,15 × từ tiêu đề có trong CV."),
-        ("diversify", "Đa dạng hoá", f"Giữ tối đa {MAX_PER_COMPANY} việc mỗi công ty để danh sách không bị một công ty chiếm."),
+        ("family", "Guess family", "Guess the CV's job family (1 of 19, e.g. Data & AI) from its title lines."),
+        ("skills", "Extract skills", "Find skills (Python, SQL, AWS…) in the CV using the skill dictionary."),
+        ("retrieve", "Find candidates", f"Take up to {CANDIDATES:,} open jobs matching the filters, same family and newest first."),
+        ("score", "Score", "Score = 0.55 × skill overlap + 0.30 × same family + 0.15 × title words found in the CV."),
+        ("diversify", "Diversify", f"Keep at most {MAX_PER_COMPANY} jobs per company so no single company dominates the list."),
     ]
 
     def __init__(self, session_factory):
@@ -126,10 +126,10 @@ class MockRecommender:
             per_company[row.company_key] += 1
             parts = []
             if same_family:
-                parts.append(f"Cùng ngành {row.family}")
+                parts.append(f"Same family {row.family}")
             if matched:
-                parts.append(f"trùng {len(matched)} kỹ năng")
-            reason = " · ".join(parts) or "Mới đăng, phù hợp bộ lọc"
+                parts.append(f"{len(matched)} matching skills")
+            reason = " · ".join(parts) or "Recently posted, matches filters"
             items.append(Recommendation(row.job_id, score, matched, reason[0].upper() + reason[1:]))
             if len(items) == k:
                 break
@@ -143,39 +143,39 @@ class MockRecommender:
         progress = progress or NullProgress()
         with progress.step("family") as s:
             family, s["facts"] = explain_family(cv_text)
-            s["detail"] = f"Ngành: {family}" if family else "Không đoán được ngành"
+            s["detail"] = f"Family: {family}" if family else "Could not guess the family"
         with progress.step("skills") as s:
             skills = find_skills(cv_text)
             words = set(WORD_RE.findall(cv_text.lower()))
             names = sorted(skills)
-            s["detail"] = f"Tìm thấy {len(skills)} kỹ năng" + (f": {', '.join(names[:3])}…" if len(names) > 3 else
+            s["detail"] = f"Found {len(skills)} skills" + (f": {', '.join(names[:3])}…" if len(names) > 3 else
                                                               f": {', '.join(names)}" if names else "")
-            s["facts"] = [("Số kỹ năng", len(names)), ("Danh sách", ", ".join(names) or "không có"),
-                          ("Từ điển", "api/skills.py, khớp theo cụm 1–3 từ")]
+            s["facts"] = [("Skills", len(names)), ("List", ", ".join(names) or "none"),
+                          ("Dictionary", "api/skills.py, matches 1–3 word phrases")]
         with progress.step("retrieve") as s:
             with self.session_factory() as session:
                 rows = self._candidates(session, filters, prefer_family=family)
             same = sum(r.family == family for r in rows) if family else 0
-            s["detail"] = f"Lấy {len(rows):,} tin để chấm" + (f", {same:,} cùng ngành" if family else "")
-            s["facts"] = [("Số tin lấy ra", f"{len(rows):,} (tối đa {CANDIDATES:,})"),
-                          *([("Cùng ngành", f"{same:,} tin {family}")] if family else []),
-                          ("Bộ lọc", ", ".join(f"{k}={v}" for k, v in filters.as_dict().items()) or "không có"),
-                          ("Thứ tự", "cùng ngành trước, rồi tin mới nhất")]
+            s["detail"] = f"Took {len(rows):,} jobs to score" + (f", {same:,} in the same family" if family else "")
+            s["facts"] = [("Jobs taken", f"{len(rows):,} (max {CANDIDATES:,})"),
+                          *([("Same family", f"{same:,} {family} jobs")] if family else []),
+                          ("Filters", ", ".join(f"{k}={v}" for k, v in filters.as_dict().items()) or "none"),
+                          ("Order", "same family first, then newest")]
         with progress.step("score") as s:
             scored = self._score(rows, skills, family, words)
-            s["detail"] = (f"Chấm {len(scored):,} tin, cao nhất {scored[0][0]:.2f}: {scored[0][1].title}"
-                           if scored else "Không có tin nào để chấm")
-            s["facts"] = [("Công thức", "0,55 × kỹ năng + 0,30 × cùng ngành + 0,15 × tiêu đề"),
-                          ("Số tin chấm", f"{len(scored):,}"),
-                          *((f"#{i + 1}  {sc:.2f}", f"{row.title} · trùng {len(m)} kỹ năng")
+            s["detail"] = (f"Scored {len(scored):,} jobs, best {scored[0][0]:.2f}: {scored[0][1].title}"
+                           if scored else "No jobs to score")
+            s["facts"] = [("Formula", "0.55 × skills + 0.30 × same family + 0.15 × title"),
+                          ("Jobs scored", f"{len(scored):,}"),
+                          *((f"#{i + 1}  {sc:.2f}", f"{row.title} · {len(m)} matching skills")
                             for i, (sc, row, m, _) in enumerate(scored[:3]))]
         with progress.step("diversify") as s:
             stats = {}
             items = self._diversify(scored, k, stats)
             companies = len({r.company_key for _, r, _, _ in scored if r.job_id in {i.job_id for i in items}})
-            s["detail"] = f"Giữ {len(items)} việc từ {companies} công ty"
-            s["facts"] = [("Kết quả", f"{len(items)} việc (k={k})"), ("Số công ty", companies),
-                          ("Bỏ qua", f"{stats.get('skipped', 0)} tin vì công ty đã đủ {MAX_PER_COMPANY} việc")]
+            s["detail"] = f"Kept {len(items)} jobs from {companies} companies"
+            s["facts"] = [("Result", f"{len(items)} jobs (k={k})"), ("Companies", companies),
+                          ("Skipped", f"{stats.get('skipped', 0)} jobs because the company already had {MAX_PER_COMPANY}")]
         return RecommendResult(family, items, sorted(skills))
 
     def similar(self, job_id, k=6):

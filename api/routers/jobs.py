@@ -71,7 +71,7 @@ def get_job(job_id: str, session: Session = Depends(get_session)):
     """
     job = session.get(Job, job_id)
     if job is None:
-        raise HTTPException(404, "Không tìm thấy công việc")
+        raise HTTPException(404, "Job not found")
     return JobDetail.model_validate(job)
 
 
@@ -83,7 +83,7 @@ def similar_jobs(job_id: str, k: int = Query(6, ge=1, le=20), session: Session =
     Output: a SimilarResponse; raises HTTPException if the job does not exist.
     """
     if session.get(Job, job_id) is None:
-        raise HTTPException(404, "Không tìm thấy công việc")
+        raise HTTPException(404, "Job not found")
     recs = recommender.similar(job_id, k)
     jobs = {j.job_id: j for j in load_jobs(session, [r.job_id for r in recs])}
     items = [ScoredJob(job=JobSummary.model_validate(jobs[r.job_id]), score=r.score,

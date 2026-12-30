@@ -60,15 +60,15 @@ def _rows(filename, data):
         try:
             rows = json.loads(text)
         except json.JSONDecodeError as e:
-            raise HTTPException(422, f"File JSON không đọc được: {e.msg} (dòng {e.lineno})")
+            raise HTTPException(422, f"Could not read the JSON file: {e.msg} (line {e.lineno})")
         if isinstance(rows, dict):
             rows = rows.get("jobs", [rows])
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-            raise HTTPException(422, "File JSON phải là một danh sách các tin (object)")
+            raise HTTPException(422, "The JSON file must be a list of postings (objects)")
         return rows
     if name.endswith(".csv"):
         return list(csv.DictReader(io.StringIO(text)))
-    raise HTTPException(422, "Chỉ nhận file CSV hoặc JSON")
+    raise HTTPException(422, "Only CSV or JSON files are accepted")
 
 
 @router.post("/upload", response_model=BatchOut)
@@ -79,12 +79,12 @@ async def upload(file: UploadFile = File(...), session: Session = Depends(get_se
     """
     data = await file.read()
     if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
-        raise HTTPException(413, f"File lớn hơn {config.MAX_UPLOAD_MB} MB")
+        raise HTTPException(413, f"File is larger than {config.MAX_UPLOAD_MB} MB")
     rows = _rows(file.filename, data)
     if not rows:
-        raise HTTPException(422, "File không có dòng nào")
+        raise HTTPException(422, "The file has no rows")
     if len(rows) > MAX_ROWS:
-        raise HTTPException(422, f"Tối đa {MAX_ROWS} tin mỗi file (file có {len(rows)})")
+        raise HTTPException(422, f"At most {MAX_ROWS} postings per file (this file has {len(rows)})")
 
     batch_id = uuid.uuid4().hex
     items = []
@@ -94,7 +94,7 @@ async def upload(file: UploadFile = File(...), session: Session = Depends(get_se
         except ValidationError as e:
             fields = ", ".join(str(err["loc"][0]) for err in e.errors())
             items.append(SubmissionOut(company_name=str(raw.get("company_name", "")), title=str(raw.get("title", "")),
-                                       status="invalid", message=f"Dòng {n}: thiếu hoặc sai trường {fields}", job_id=""))
+                                       status="invalid", message=f"Row {n}: missing or invalid fields {fields}", job_id=""))
             continue
         items.append(SubmissionOut.model_validate(ingest.process(session, post, batch_id)))
     return BatchOut(batch_id=batch_id, total=len(items), counts=Counter(i.status for i in items), items=items)
