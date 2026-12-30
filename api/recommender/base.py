@@ -64,9 +64,9 @@ def explain_jobs(session, job_ids, scores, skills, family):
     for job_id, score in zip(job_ids, scores):
         job = jobs[job_id]
         matched = sorted(skills & find_skills(f"{job.title}\n{job.description}"))
-        parts = [f"cùng ngành {job.family}"] if family and job.family == family else []
-        parts += [f"trùng {len(matched)} kỹ năng"] if matched else []
-        reason = " · ".join(parts) or "nội dung gần nhau"
+        parts = [f"same family {job.family}"] if family and job.family == family else []
+        parts += [f"{len(matched)} matching skills"] if matched else []
+        reason = " · ".join(parts) or "similar content"
         items.append(Recommendation(job_id, round(min(max(float(score), 0), 1), 3), matched, reason[0].upper() + reason[1:]))
     return items
 

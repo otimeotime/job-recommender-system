@@ -41,14 +41,14 @@ function back() {
 <template>
   <div class="page">
     <div class="page-inner">
-      <div><button class="btn ghost sm" @click="back"><IconArrowLeft :size="16" /> Quay lại</button></div>
+      <div><button class="btn ghost sm" @click="back"><IconArrowLeft :size="16" /> Back</button></div>
 
       <div v-if="error" class="notice error"><IconAlertTriangle :size="18" />{{ error }}</div>
       <div v-else-if="loading && !job" class="card skeleton"><i v-for="n in 10" :key="n" /></div>
 
       <div v-else-if="job" class="layout">
         <article class="card main">
-          <span v-if="!job.is_active" class="tag bad closed">Tin đã đóng</span>
+          <span v-if="!job.is_active" class="tag bad closed">Closed</span>
           <h1 class="title">{{ job.title }}</h1>
           <div class="company">{{ company(job) }}</div>
           <div class="tags">
@@ -62,27 +62,27 @@ function back() {
         <aside class="side">
           <div class="card facts">
             <a v-if="job.url" class="btn primary lg block" :href="job.url" target="_blank" rel="noopener">
-              Xem tin gốc &amp; ứng tuyển <IconExternalLink :size="16" />
+              View original &amp; apply <IconExternalLink :size="16" />
             </a>
             <dl>
-              <template v-if="salary(job)"><dt>Lương</dt><dd class="pay mono">{{ salary(job) }}</dd></template>
-              <dt>Địa điểm</dt>
+              <template v-if="salary(job)"><dt>Salary</dt><dd class="pay mono">{{ salary(job) }}</dd></template>
+              <dt>Location</dt>
               <dd>
                 <div v-for="l in job.locations.length ? job.locations.slice(0, 8) : [job.location_raw]" :key="l">{{ l || countryName(job.country) }}</div>
-                <div v-if="job.locations.length > 8" class="muted">và {{ job.locations.length - 8 }} nơi khác</div>
+                <div v-if="job.locations.length > 8" class="muted">and {{ job.locations.length - 8 }} more</div>
               </dd>
-              <template v-if="job.department_raw"><dt>Bộ phận</dt><dd>{{ job.department_raw }}</dd></template>
+              <template v-if="job.department_raw"><dt>Department</dt><dd>{{ job.department_raw }}</dd></template>
               <template v-if="job.posted_at">
-                <dt>Đăng</dt><dd>{{ timeAgo(job.posted_at) }} <span class="muted mono">{{ new Date(job.posted_at).toLocaleDateString('vi-VN') }}</span></dd>
+                <dt>Posted</dt><dd>{{ timeAgo(job.posted_at) }} <span class="muted mono">{{ new Date(job.posted_at).toLocaleDateString('en-US') }}</span></dd>
               </template>
-              <template v-if="job.n_postings > 1"><dt>Số tin gộp</dt><dd>{{ job.n_postings }} tin giống nhau</dd></template>
-              <dt>Nguồn</dt><dd class="cap">{{ job.source }}</dd>
-              <dt>Mã</dt><dd class="mono muted">{{ job.job_id }}</dd>
+              <template v-if="job.n_postings > 1"><dt>Merged postings</dt><dd>{{ job.n_postings }} identical postings</dd></template>
+              <dt>Source</dt><dd class="cap">{{ job.source }}</dd>
+              <dt>ID</dt><dd class="mono muted">{{ job.job_id }}</dd>
             </dl>
           </div>
 
           <div v-if="similar.length" class="similar">
-            <h2 class="similar-title">Công việc tương tự</h2>
+            <h2 class="similar-title">Similar jobs</h2>
             <JobCard v-for="s in similar" :key="s.job.job_id" :job="s.job" :matched-skills="s.matched_skills.slice(0, 4)" compact />
           </div>
         </aside>

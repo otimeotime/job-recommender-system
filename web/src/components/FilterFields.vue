@@ -19,39 +19,39 @@ function setSalary(value: string) {
 
 <template>
   <div class="filters" :class="{ vertical }">
-    <label class="field-label">Ngành
+    <label class="field-label">Field
       <select class="select" :value="filters.family ?? ''" @change="set('family', ($event.target as HTMLSelectElement).value)">
-        <option value="">Tất cả</option>
+        <option value="">All</option>
         <option v-for="f in store.meta?.families ?? []" :key="f" :value="f">{{ f }}</option>
       </select>
     </label>
-    <label class="field-label">Quốc gia
+    <label class="field-label">Country
       <select class="select" :value="filters.country ?? ''" @change="set('country', ($event.target as HTMLSelectElement).value)">
-        <option value="">Tất cả</option>
+        <option value="">All</option>
         <option v-for="c in store.meta?.countries ?? []" :key="c.key" :value="c.key">
-          {{ countryName(c.key) }} ({{ c.count.toLocaleString('vi-VN') }})
+          {{ countryName(c.key) }} ({{ c.count.toLocaleString('en-US') }})
         </option>
       </select>
     </label>
-    <label class="field-label">Hình thức
+    <label class="field-label">Workplace
       <select class="select" :value="filters.workplace_type ?? ''" @change="set('workplace_type', ($event.target as HTMLSelectElement).value)">
-        <option value="">Tất cả</option>
+        <option value="">All</option>
         <option v-for="w in store.meta?.workplace_types ?? []" :key="w" :value="w">{{ WORKPLACE[w] ?? w }}</option>
       </select>
     </label>
-    <label class="field-label">Loại hợp đồng
+    <label class="field-label">Employment type
       <select class="select" :value="filters.employment_type ?? ''" @change="set('employment_type', ($event.target as HTMLSelectElement).value)">
-        <option value="">Tất cả</option>
+        <option value="">All</option>
         <option v-for="e in store.meta?.employment_types ?? []" :key="e" :value="e">{{ EMPLOYMENT[e] ?? e }}</option>
       </select>
     </label>
-    <label class="field-label"><span>Lương tối thiểu <small>/ năm</small></span>
+    <label class="field-label"><span>Minimum salary <small>/ yr</small></span>
       <input
         class="input"
         type="number"
         min="0"
         step="10000"
-        placeholder="Ví dụ 80000"
+        placeholder="e.g. 80000"
         :value="filters.min_salary ?? ''"
         @change="setSalary(($event.target as HTMLInputElement).value)"
       />

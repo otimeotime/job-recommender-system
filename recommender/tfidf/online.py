@@ -28,10 +28,10 @@ class TfidfRecommender:
     name = "tfidf"  # name shown on the website
     version = "tfidf-1.0"  # version saved with each result
     stages = [  # steps for the diagram: (id, name shown, explanation shown)
-        ("words", "Tính TF-IDF", "Đổi CV thành trọng số từ: từ hiếm trong các tin tuyển dụng có trọng số cao hơn."),
-        ("retrieve", "Lọc tin", "Chỉ giữ các tin còn hạn và khớp bộ lọc."),
-        ("score", "Chấm điểm", "Điểm = độ tương đồng cosine giữa CV và từng tin tuyển dụng."),
-        ("diversify", "Đa dạng hoá", f"Giữ tối đa {MAX_PER_COMPANY} việc mỗi công ty, không lặp lại cùng một chức danh."),
+        ("words", "Compute TF-IDF", "Turn the CV into word weights: words that are rare across job postings weigh more."),
+        ("retrieve", "Filter jobs", "Keep only open jobs that match the filters."),
+        ("score", "Score", "Score = cosine similarity between the CV and each job posting."),
+        ("diversify", "Diversify", f"Keep at most {MAX_PER_COMPANY} jobs per company and never repeat the same title."),
     ]
 
     def __init__(self, session_factory):
@@ -66,10 +66,10 @@ class TfidfRecommender:
         words = self.words_of(text)
         known = sum(w in self.vectorizer.vocabulary_ for w in words)
         if sum(not w.isascii() for w in words) > MAX_ACCENTED * len(words):
-            raise CVError("CV có vẻ không viết bằng tiếng Anh. Hiện chỉ hỗ trợ CV tiếng Anh.")
+            raise CVError("The CV does not seem to be in English. Only English CVs are supported for now.")
         if known < MIN_WORDS:
-            raise CVError(f"CV quá ngắn: chỉ có {known} từ dùng được, cần ít nhất {MIN_WORDS}. "
-                          "Hãy thêm kinh nghiệm, kỹ năng và học vấn.")
+            raise CVError(f"CV is too short: only {known} usable words, at least {MIN_WORDS} needed. "
+                          "Please add experience, skills and education.")
         return self.vectorizer.transform([text]), known, len(words)
 
     def _candidates(self, session, filters):
@@ -126,29 +126,29 @@ class TfidfRecommender:
         with progress.step("words") as s:
             vector, known, total = self._vector(cv_text)
             terms = self.vectorizer.get_feature_names_out()[vector.indices[np.argsort(-vector.data)[:8]]]
-            s["detail"] = f"{known:,}/{total:,} từ có trong từ điển"
-            s["facts"] = [("Từ điển", f"{self.matrix.shape[1]:,} từ"), ("Từ quan trọng nhất", ", ".join(terms))]
+            s["detail"] = f"{known:,}/{total:,} words found in the vocabulary"
+            s["facts"] = [("Vocabulary", f"{self.matrix.shape[1]:,} words"), ("Top words", ", ".join(terms))]
         with self.session_factory() as session:
             with progress.step("retrieve") as s:
                 jobs, extra = self._candidates(session, filters)
-                s["detail"] = f"{len(jobs):,} tin khớp bộ lọc"
-                s["facts"] = [("Bộ lọc", ", ".join(f"{a}={b}" for a, b in filters.as_dict().items()) or "không có"),
-                              ("Tin mới ngoài chỉ mục", f"{extra.shape[0]:,}")]
+                s["detail"] = f"{len(jobs):,} jobs match the filters"
+                s["facts"] = [("Filters", ", ".join(f"{a}={b}" for a, b in filters.as_dict().items()) or "none"),
+                              ("New jobs outside the index", f"{extra.shape[0]:,}")]
             with progress.step("score") as s:
                 scores = self._scores(vector, extra)
                 jobs = jobs.assign(score=scores[jobs.row])
                 near = np.argsort(-scores[:len(self.job_ids)])[:FAMILY_JOBS]
                 votes = Counter(f for f in self.families[near] if f).most_common(1)
                 family = votes[0][0] if votes else None
-                s["detail"] = f"Cao nhất {jobs.score.max():.2f}" if len(jobs) else "Không có tin nào khớp bộ lọc"
-                s["facts"] = [("Số tin chấm", f"{len(jobs):,}"),
-                              ("Ngành đoán được", f"{family}, theo {FAMILY_JOBS} tin gần CV nhất" if family else "không xác định")]
+                s["detail"] = f"Best {jobs.score.max():.2f}" if len(jobs) else "No jobs match the filters"
+                s["facts"] = [("Jobs scored", f"{len(jobs):,}"),
+                              ("Predicted family", f"{family}, from the {FAMILY_JOBS} jobs closest to the CV" if family else "unknown")]
             with progress.step("diversify") as s:
                 best = self._pick(jobs, k)
                 skills = find_skills(cv_text)
                 items = explain_jobs(session, best.job_id.tolist(), best.score, skills, family)
-                s["detail"] = f"Giữ {len(items)} việc từ {best.company_key.nunique()} công ty"
-                s["facts"] = [("Kết quả", f"{len(items)} việc (k={k})"), ("Số công ty", best.company_key.nunique())]
+                s["detail"] = f"Kept {len(items)} jobs from {best.company_key.nunique()} companies"
+                s["facts"] = [("Result", f"{len(items)} jobs (k={k})"), ("Companies", best.company_key.nunique())]
         return RecommendResult(family, items, sorted(skills))
 
     def similar(self, job_id, k=6):

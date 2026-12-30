@@ -21,8 +21,8 @@ const items = computed(() => {
 </script>
 
 <template>
-  <nav v-if="pages > 1" class="pager" aria-label="Phân trang">
-    <button class="btn sm ghost" :disabled="page <= 1" aria-label="Trang trước" @click="page--"><IconChevronLeft :size="16" /></button>
+  <nav v-if="pages > 1" class="pager" aria-label="Pagination">
+    <button class="btn sm ghost" :disabled="page <= 1" aria-label="Previous page" @click="page--"><IconChevronLeft :size="16" /></button>
     <template v-for="(i, idx) in items" :key="idx">
       <span v-if="i === null" class="gap">…</span>
       <button v-else class="btn sm mono" :class="i === page ? 'primary' : 'ghost'" :aria-current="i === page ? 'page' : undefined" @click="page = i">

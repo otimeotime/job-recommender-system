@@ -23,25 +23,25 @@ from pipeline.unify_jobs import COLUMNS
 
 SOURCE = "employer"  # source name of jobs posted by employers
 PLAN = [  # steps in order: (id, name shown, group, explanation shown)
-    ("receive", "Nhận tin", "input", "Lưu nguyên bản tin doanh nghiệp gửi (bảng job_submissions), không sửa."),
-    ("unify", "J1 · Chuẩn hoá schema", "pipeline", "Đưa các trường của form về schema chung của nhóm (unify_jobs)."),
-    ("clean", "J2 · Làm sạch văn bản", "pipeline", "Bỏ HTML, sửa ký tự lỗi, chuẩn hoá Unicode và khoảng trắng (clean_jobs)."),
-    ("filter", "J3 · Lọc tin", "pipeline", "Loại tin thử, tin gom hồ sơ chung, mô tả quá ngắn hoặc không phải tiếng Anh (filter_jobs)."),
-    ("dedup", "J4 · Kiểm tra trùng", "pipeline", "So với các tin đang mở của cùng công ty: trùng y hệt hoặc gần giống ≥ 90% (dedup_jobs)."),
-    ("normalize", "J5 · Chuẩn hoá trường", "pipeline", "Hình thức làm việc, loại hợp đồng, quốc gia, lương quy ra năm (normalize_jobs)."),
-    ("label", "J6 · Gán ngành", "pipeline", "Gán 1 trong 19 nhóm ngành theo tiêu đề rồi phòng ban (label_jobs)."),
-    ("finalize", "J7 · Kiểm tra kiểu", "pipeline", "Ép kiểu số, ngày và kiểm tra các cột bắt buộc (finalize_jobs)."),
-    ("load", "Ghi bảng jobs", "output", "Thêm hoặc cập nhật tin trong bảng jobs: có ngay trong Tìm việc và Gợi ý."),
-    ("warehouse", "Cập nhật kho dữ liệu", "output", "Ghi bảng fact và các dimension trong schema dw (trang Thống kê)."),
+    ("receive", "Receive posting", "input", "Store the posting exactly as the employer sent it (job_submissions table), unchanged."),
+    ("unify", "J1 · Unify schema", "pipeline", "Map the form fields to the shared schema (unify_jobs)."),
+    ("clean", "J2 · Clean text", "pipeline", "Strip HTML, fix broken characters, normalize Unicode and whitespace (clean_jobs)."),
+    ("filter", "J3 · Filter", "pipeline", "Drop test postings, general talent pools, and descriptions that are too short or not in English (filter_jobs)."),
+    ("dedup", "J4 · Check duplicates", "pipeline", "Compare with the company's open postings: exact match or ≥ 90% similar (dedup_jobs)."),
+    ("normalize", "J5 · Normalize fields", "pipeline", "Workplace type, employment type, country, salary converted to yearly (normalize_jobs)."),
+    ("label", "J6 · Assign family", "pipeline", "Assign 1 of 19 job families from the title, then the department (label_jobs)."),
+    ("finalize", "J7 · Check types", "pipeline", "Cast numbers and dates and check required columns (finalize_jobs)."),
+    ("load", "Write jobs table", "output", "Insert or update the posting in the jobs table: available right away in Jobs and Recommendations."),
+    ("warehouse", "Update data warehouse", "output", "Write the fact table and dimensions in the dw schema (Statistics page)."),
 ]
 # group of steps -> name shown
-LANES = {"input": "Tiếp nhận", "pipeline": "Tiền xử lý · pipeline của nhóm", "output": "Nạp vào hệ thống"}
+LANES = {"input": "Intake", "pipeline": "Preprocessing · team pipeline", "output": "Load into the system"}
 # salary period -> form used by the pipeline
 PERIODS = {"year": "1 YEAR", "month": "1 MONTH", "week": "1 WEEK", "day": "1 DAY", "hour": "1 HOUR"}
 REASONS = {  # reason code of the filter stage -> message shown
-    "demo_board": "Bảng tin thử nghiệm", "test_posting": "Tin thử (test / template)",
-    "not_a_job": "Không phải một vị trí cụ thể (talent pool, ứng tuyển chung)", "unlisted": "Tin không công khai",
-    "too_short": f"Mô tả quá ngắn (cần ít nhất {MIN_CHARS} ký tự)", "not_english": "Mô tả không phải tiếng Anh",
+    "demo_board": "Demo job board", "test_posting": "Test posting (test / template)",
+    "not_a_job": "Not a specific position (talent pool, general application)", "unlisted": "Unlisted posting",
+    "too_short": f"Description too short (at least {MIN_CHARS} characters needed)", "not_english": "Description is not in English",
 }
 # columns accepted in the form and in files
 FIELDS = ["company_name", "title", "description", "location", "country", "workplace_type", "employment_type",
@@ -88,7 +88,7 @@ class JobPostIn(BaseModel):
         """
         v = v.lower()
         if v not in ("", "remote", "hybrid", "onsite"):
-            raise ValueError("workplace_type phải là remote, hybrid, onsite hoặc để trống")
+            raise ValueError("workplace_type must be remote, hybrid, onsite or empty")
         return v
 
     @field_validator("salary_period")
@@ -100,7 +100,7 @@ class JobPostIn(BaseModel):
         """
         v = v.lower()
         if v not in ("", *PERIODS):
-            raise ValueError("salary_period phải là year, month, week, day, hour hoặc để trống")
+            raise ValueError("salary_period must be year, month, week, day, hour or empty")
         return v
 
 
@@ -209,53 +209,53 @@ def process(session, post: JobPostIn, batch_id=""):
         with progress.step("receive") as s:
             session.add(submission)
             session.flush()
-            s["detail"] = f"Bản gốc #{submission.id}"
-            s["facts"] = [("Mã lần gửi", submission.id), ("Công ty", post.company_name),
-                          ("Độ dài mô tả", f"{len(post.description):,} ký tự"), *([("Lô", batch_id[:8])] if batch_id else [])]
+            s["detail"] = f"Original #{submission.id}"
+            s["facts"] = [("Submission ID", submission.id), ("Company", post.company_name),
+                          ("Description length", f"{len(post.description):,} characters"), *([("Batch", batch_id[:8])] if batch_id else [])]
 
         with progress.step("unify") as s:
             row = _unify(post, job_id, now)
             existing = session.get(Job, job_id)
-            s["detail"] = "Cập nhật tin đã có" if existing else "Tin mới"
+            s["detail"] = "Update existing posting" if existing else "New posting"
             s["facts"] = [("job_id", job_id), ("source", SOURCE), ("company_key", row["company_key"]),
-                          ("Thao tác", "cập nhật (cùng mã tin)" if existing else "thêm mới")]
+                          ("Action", "update (same job ID)" if existing else "insert")]
 
         with progress.step("clean") as s:
             before = len(row["description"])
             clean_row(row, {})
-            s["detail"] = f"{before:,} → {len(row['description']):,} ký tự"
-            s["facts"] = [("Mô tả trước", f"{before:,} ký tự"), ("Mô tả sau", f"{len(row['description']):,} ký tự"),
-                          ("Tiêu đề", row["title"])]
+            s["detail"] = f"{before:,} → {len(row['description']):,} characters"
+            s["facts"] = [("Description before", f"{before:,} characters"), ("Description after", f"{len(row['description']):,} characters"),
+                          ("Title", row["title"])]
 
         with progress.step("filter") as s:
             reason, detail = reason_for(row)
             if reason:
                 raise Rejected("rejected", f"{REASONS.get(reason, reason)}" + (f" ({detail})" if detail else ""))
             row["language"] = detail
-            s["detail"] = "Hợp lệ"
-            s["facts"] = [("Kết quả", "giữ lại"), ("Ngôn ngữ", detail), ("Độ dài", f"{len(row['description']):,} ký tự")]
+            s["detail"] = "Valid"
+            s["facts"] = [("Result", "kept"), ("Language", detail), ("Length", f"{len(row['description']):,} characters")]
 
         with progress.step("dedup") as s:
             other, how, similarity = _duplicate_of(session, row)
             if other:
-                kind = "trùng y hệt" if how == "exact" else f"giống {similarity:.0%}"
-                raise Rejected("duplicate", f"Trùng với tin {other} ({kind})")
-            s["detail"] = f"Không trùng ({how} tin cùng công ty)"
-            s["facts"] = [("Đã so với", f"{how} tin đang mở của công ty"), ("Ngưỡng gần giống", f"{NEAR_THRESHOLD:.0%}")]
+                kind = "exact match" if how == "exact" else f"{similarity:.0%} similar"
+                raise Rejected("duplicate", f"Duplicate of posting {other} ({kind})")
+            s["detail"] = f"No duplicate ({how} postings from the same company)"
+            s["facts"] = [("Compared with", f"{how} open postings from the company"), ("Near-duplicate threshold", f"{NEAR_THRESHOLD:.0%}")]
 
         with progress.step("normalize") as s:
             row["locations"] = json.dumps([post.location] if post.location else [])
             normalize(row)
             s["detail"] = f"{row['workplace_type']} · {row['employment_type']} · {row['country'] or '?'}"
-            s["facts"] = [("Hình thức", row["workplace_type"]), ("Loại hợp đồng", row["employment_type"]),
-                          ("Quốc gia", row["country"] or "không xác định"),
-                          ("Lương / năm", f"{_money(row['salary_min_year'])} – {_money(row['salary_max_year'])} {row['salary_currency']}".strip())]
+            s["facts"] = [("Workplace", row["workplace_type"]), ("Employment type", row["employment_type"]),
+                          ("Country", row["country"] or "unknown"),
+                          ("Salary / year", f"{_money(row['salary_min_year'])} – {_money(row['salary_max_year'])} {row['salary_currency']}".strip())]
 
         with progress.step("label") as s:
             row["family"], row["family_from"], row["family_rule"] = label(row)
-            s["detail"] = row["family"] or "Chưa gán được ngành"
-            s["facts"] = [("Ngành", row["family"] or "chưa gán"), ("Căn cứ", row["family_from"] or "—"),
-                          ("Luật khớp", row["family_rule"] or "—")]
+            s["detail"] = row["family"] or "No family assigned"
+            s["facts"] = [("Family", row["family"] or "unassigned"), ("Based on", row["family_from"] or "—"),
+                          ("Matched rule", row["family_rule"] or "—")]
 
         with progress.step("finalize") as s:
             values = dict(
@@ -269,8 +269,8 @@ def process(session, post: JobPostIn, batch_id=""):
                 salary_currency=row["salary_currency"], url=row["url"], n_postings=1, is_active=True,
                 posted_at=existing.posted_at if existing else now,
             )
-            s["detail"] = f"{len(values)} cột"
-            s["facts"] = [("Số cột", len(values)), ("Ngày đăng", values["posted_at"].strftime("%Y-%m-%d"))]
+            s["detail"] = f"{len(values)} columns"
+            s["facts"] = [("Columns", len(values)), ("Posted on", values["posted_at"].strftime("%Y-%m-%d"))]
 
         with progress.step("load") as s:
             if existing:
@@ -281,23 +281,23 @@ def process(session, post: JobPostIn, batch_id=""):
                 job = Job(**values)
                 session.add(job)
             session.flush()
-            s["detail"] = "Đã cập nhật" if existing else "Đã thêm"
-            s["facts"] = [("Bảng", "jobs"), ("job_id", job_id), ("Thao tác", "UPDATE" if existing else "INSERT")]
+            s["detail"] = "Updated" if existing else "Inserted"
+            s["facts"] = [("Table", "jobs"), ("job_id", job_id), ("Action", "UPDATE" if existing else "INSERT")]
 
         with progress.step("warehouse") as s:
             dw.load_jobs(session, [job])
             s["detail"] = "fact_job_posting + dim"
-            s["facts"] = [("Schema", "dw"), ("Bảng fact", "fact_job_posting"),
+            s["facts"] = [("Schema", "dw"), ("Fact table", "fact_job_posting"),
                           ("Dimension", "company, family, country, date")]
 
         submission.status = "updated" if existing else "published"
-        submission.message = "Đã cập nhật tin" if existing else "Đã đăng tin"
+        submission.message = "Posting updated" if existing else "Posting published"
     except Rejected as e:
         submission.status, submission.message = e.status, str(e)
     except Exception:  # an unexpected error stops this posting only
         session.rollback()
         session.add(submission)
-        submission.status, submission.message = "error", "Lỗi máy chủ khi xử lý tin"
+        submission.status, submission.message = "error", "Server error while processing the posting"
     submission.steps = [steps[i] for i, *_ in PLAN if i in steps]
     session.commit()
     return submission

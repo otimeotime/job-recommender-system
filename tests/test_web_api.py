@@ -173,13 +173,13 @@ class Api(unittest.TestCase):
         self.assertEqual([(s["id"], s["status"]) for s in steps],
                          [(n, st) for n in nodes for st in ("running", "done")])
         done = {s["id"]: s for s in steps if s["status"] == "done"}
-        self.assertEqual(done["family"]["detail"], "Ngành: Data & AI")
+        self.assertEqual(done["family"]["detail"], "Family: Data & AI")
         # every step explains itself: a hint on the node, the full result as facts
         self.assertTrue(all(n["hint"] for n in events[0][1]["nodes"]))
         self.assertTrue(all(s["facts"] for s in done.values()))
         family_facts = dict(done["family"]["facts"])
-        self.assertEqual(family_facts["Ngành"], "Data & AI")
-        self.assertIn("Data Scientist", family_facts["Căn cứ"])
+        self.assertEqual(family_facts["Family"], "Data & AI")
+        self.assertIn("Data Scientist", family_facts["Based on"])
         self.assertIn("email", done["pii"]["detail"])
         self.assertTrue(all(s["ms"] >= 0 for s in done.values()))
         self.assertEqual(len(events[-1][1]["items"]), 5)
@@ -192,7 +192,7 @@ class Api(unittest.TestCase):
         self.assertEqual(events[-1][0], "error")
         failed = [p for e, p in events if e == "step" and p["status"] == "error"]
         self.assertEqual([f["id"] for f in failed], ["pii"])
-        self.assertIn("quá ngắn", events[-1][1]["message"])
+        self.assertIn("too short", events[-1][1]["message"])
 
     def test_model_without_stages_is_one_node(self):
         """Usage: Check a model that does not list its steps. Input: none. Output: none."""

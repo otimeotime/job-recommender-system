@@ -63,11 +63,11 @@ class HybridRecommender:
     name = "hybrid"  # name shown on the website
     version = f"hybrid-{DENSE}"  # version saved with each result
     stages = [  # steps for the diagram: (id, name shown, explanation shown)
-        ("words", "So khớp từ ngữ", "Chấm mọi tin theo từ ngữ: TF-IDF, BM25, LSA, ngành nghề, chức danh và cấp bậc."),
-        ("meaning", "So khớp ngữ nghĩa", "So CV với mô tả công việc bằng MiniLM đã tinh chỉnh trên dữ liệu của nhóm."),
-        ("titles", "So khớp chức danh", "So chức danh của tin với các tin gần CV nhất bằng JobBERT-v2."),
-        ("score", "Kết hợp điểm", f"Chuẩn hoá rồi cộng: từ ngữ + {W_DENSE} × ngữ nghĩa + {W_TITLE} × chức danh."),
-        ("diversify", "Đa dạng hoá", "Giữ tối đa 2 việc mỗi công ty, không lặp lại cùng một chức danh."),
+        ("words", "Word match", "Score every job by wording: TF-IDF, BM25, LSA, job family, title and seniority."),
+        ("meaning", "Meaning match", "Compare the CV with job descriptions using MiniLM fine-tuned on the team's data."),
+        ("titles", "Title match", "Compare job titles with the jobs closest to the CV using JobBERT-v2."),
+        ("score", "Combine scores", f"Normalize, then add: words + {W_DENSE} × meaning + {W_TITLE} × title."),
+        ("diversify", "Diversify", "Keep at most 2 jobs per company and never repeat the same title."),
     ]
 
     def __init__(self, session_factory):
@@ -119,10 +119,10 @@ class HybridRecommender:
         """
         known, total = self.words.known_words(text)
         if total and known / total < self.words.min_english:
-            raise CVError(f"Mô hình chỉ hiểu {known}/{total} từ trong CV. Hiện chỉ hỗ trợ CV tiếng Anh.")
+            raise CVError(f"The model only understands {known}/{total} words in the CV. Only English CVs are supported for now.")
         if known < self.words.min_words:
-            raise CVError(f"CV quá ngắn: chỉ có {known} từ dùng được, cần ít nhất {self.words.min_words}. "
-                          "Hãy thêm kinh nghiệm, kỹ năng và học vấn.")
+            raise CVError(f"CV is too short: only {known} usable words, at least {self.words.min_words} needed. "
+                          "Please add experience, skills and education.")
 
     def recommend(self, cv_text, filters: Filters, k=20, progress=None):
         """Usage: Recommend jobs for a CV.
@@ -138,39 +138,39 @@ class HybridRecommender:
             chances = parts["family"][0]
             top = np.argsort(-chances)[:3]
             family = str(words.classifier.classes_[top[0]])
-            s["detail"] = f"Chấm {len(base):,} tin, ngành: {family}"
-            s["facts"] = [("Số tin chấm", f"{len(base):,}"), ("Cao nhất", title.iloc[int(base.argmax())]),
-                          ("Ngành đoán được", ", ".join(f"{words.classifier.classes_[i]} ({chances[i]:.0%})" for i in top))]
+            s["detail"] = f"Scored {len(base):,} jobs, family: {family}"
+            s["facts"] = [("Jobs scored", f"{len(base):,}"), ("Top match", title.iloc[int(base.argmax())]),
+                          ("Predicted family", ", ".join(f"{words.classifier.classes_[i]} ({chances[i]:.0%})" for i in top))]
         with progress.step("meaning") as s:
             with self.lock:
                 dense = self.dense @ embed.encode_cvs(self.dense_encoder, [cv_text])[0]
-            s["detail"] = f"Gần nghĩa nhất: {title.iloc[int(dense.argmax())]}"
-            s["facts"] = [("Mô hình", "all-MiniLM-L6-v2, đã tinh chỉnh"), ("Độ giống cao nhất", f"{dense.max():.2f}")]
+            s["detail"] = f"Closest in meaning: {title.iloc[int(dense.argmax())]}"
+            s["facts"] = [("Model", "all-MiniLM-L6-v2, fine-tuned"), ("Highest similarity", f"{dense.max():.2f}")]
         with progress.step("titles") as s:
             with self.lock:
                 first = self.first @ embed.encode_cvs(self.first_encoder, [cv_text])[0]
             near = best_rows(first, np.ones(len(first), dtype=bool), embed.PRF_DOCS)
             cv_title = embed.title_channel(self.titles, near[None, :])[0]
             common = [t for t, _ in Counter(title.iloc[near]).most_common(3)]
-            s["detail"] = f"Chức danh gần CV: {common[0]}"
-            s["facts"] = [("Mô hình", "JobBERT-v2"), ("Dựa trên", f"{len(near)} tin gần CV nhất"),
-                          ("Chức danh thường gặp", ", ".join(common))]
+            s["detail"] = f"Title closest to the CV: {common[0]}"
+            s["facts"] = [("Model", "JobBERT-v2"), ("Based on", f"{len(near)} jobs closest to the CV"),
+                          ("Common titles", ", ".join(common))]
         with self.session_factory() as session:
             with progress.step("score") as s:
                 allowed = self._allowed(session, filters)
                 rows, fused, extra = fuse_scores(base, dense, lambda r: self.titles[r].astype(np.float32) @ cv_title, allowed)
-                s["detail"] = (f"Kết hợp điểm của {len(rows):,} ứng viên" if len(rows) else "Không có tin nào khớp bộ lọc")
-                s["facts"] = [("Tin khớp bộ lọc", f"{allowed.sum():,}"),
-                              ("Bộ lọc", ", ".join(f"{a}={b}" for a, b in filters.as_dict().items()) or "không có"),
-                              ("Ứng viên", f"{len(rows):,}, trong đó {extra} tin chỉ MiniLM tìm ra")]
+                s["detail"] = (f"Combined scores for {len(rows):,} candidates" if len(rows) else "No jobs match the filters")
+                s["facts"] = [("Jobs matching filters", f"{allowed.sum():,}"),
+                              ("Filters", ", ".join(f"{a}={b}" for a, b in filters.as_dict().items()) or "none"),
+                              ("Candidates", f"{len(rows):,}, of which {extra} found only by MiniLM")]
             with progress.step("diversify") as s:
                 best = (top_k(fused[None, :], words.companies[rows], k, words.company_cap, words.postings[rows])[0]
                         if len(rows) else np.zeros(0, dtype=int))
                 skills = find_skills(cv_text)
                 items = explain_jobs(session, self.job_ids[rows[best]].tolist(), to_unit(fused[best]), skills, family)
                 companies = len(set(words.companies[rows[best]]))
-                s["detail"] = f"Giữ {len(items)} việc từ {companies} công ty"
-                s["facts"] = [("Kết quả", f"{len(items)} việc (k={k})"), ("Số công ty", companies)]
+                s["detail"] = f"Kept {len(items)} jobs from {companies} companies"
+                s["facts"] = [("Result", f"{len(items)} jobs (k={k})"), ("Companies", companies)]
         return RecommendResult(family, items, sorted(skills))
 
     def similar(self, job_id, k=6):

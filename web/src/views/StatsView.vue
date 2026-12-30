@@ -26,10 +26,10 @@ onMounted(async () => {
   }
 })
 
-const fmt = (n: number) => n.toLocaleString('vi-VN')
-const pct = (x: number) => `${(x * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`
-const usdK = (n: number) => `${Math.round(n / 1000).toLocaleString('vi-VN')}k`
-const unlabelled = (k: string) => k || '(chưa gán)'
+const fmt = (n: number) => n.toLocaleString('en-US')
+const pct = (x: number) => `${(x * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
+const usdK = (n: number) => `${Math.round(n / 1000).toLocaleString('en-US')}k`
+const unlabelled = (k: string) => k || '(unassigned)'
 const workplace = (k: string) => WORKPLACE[k] ?? k
 const employment = (k: string) => EMPLOYMENT[k] ?? k
 const rowsHeight = (n: number) => Math.max(120, n * 26 + 40)
@@ -115,7 +115,7 @@ function stacked100(s: Stats) {
     tooltip: axisTooltip(c, (params) => {
       const list = params as { axisValue: string; seriesName: string; value: number; color: string }[]
       const f = list[0].axisValue
-      return `<b>${f}</b> · ${fmt(total(f))} tin<br>` +
+      return `<b>${f}</b> · ${fmt(total(f))} jobs<br>` +
         list.map((p) => `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px"></span>${p.seriesName}: ${pct(p.value)}`).join('<br>')
     }),
     xAxis: { type: 'value', max: 1, splitLine: { show: false }, axisLabel: { color: c.muted, formatter: (v: number) => `${v * 100}%` } },
@@ -143,7 +143,7 @@ function heatmap(s: Stats) {
       backgroundColor: c.surface, borderWidth: 0, textStyle: { color: c.text, fontFamily: c.font },
       formatter: (p: unknown) => {
         const [x, y, v] = (p as { value: [number, number, number] }).value
-        return `${countryName(countries[y])} · ${families[x]}<br><b>${fmt(v)}</b> tin`
+        return `${countryName(countries[y])} · ${families[x]}<br><b>${fmt(v)}</b> jobs`
       },
     },
     xAxis: { type: 'category', data: families, position: 'top', axisTick: { show: false }, axisLine: { show: false },
@@ -169,7 +169,7 @@ function salaryRanges(s: Stats) {
     grid: { left: 8, right: 24, top: 8, bottom: 4, containLabel: true },
     tooltip: axisTooltip(c, (params) => {
       const r = rows[(params as { dataIndex: number }[])[0].dataIndex]
-      return `<b>${r.key}</b> · ${fmt(r.n)} tin có lương<br>Trung vị <b>$${usdK(r.median)}</b><br>Khoảng giữa (25–75%): $${usdK(r.p25)} – $${usdK(r.p75)}`
+      return `<b>${r.key}</b> · ${fmt(r.n)} jobs with salary<br>Median <b>$${usdK(r.median)}</b><br>Middle range (25–75%): $${usdK(r.p25)} – $${usdK(r.p75)}`
     }),
     xAxis: { type: 'value', splitLine: { lineStyle: { color: c.grid } }, axisLabel: { color: c.muted, formatter: (v: number) => `$${usdK(v)}` } },
     yAxis: { type: 'category', data: rows.map((r) => r.key), axisTick: { show: false }, axisLine: { show: false },
@@ -188,8 +188,8 @@ function salaryRanges(s: Stats) {
 type Table = { head: string[]; rows: (string | number)[][] }
 interface ChartDef { id: string; title: string; sub?: string; wide?: boolean; height: number; option?: (c: ChartColors) => EChartsOption; table: Table; html?: 'segments' }
 
-const countTable = (rows: Count[], label: (k: string) => string, head = 'Nhóm'): Table =>
-  ({ head: [head, 'Số tin'], rows: rows.map((r) => [label(r.key), fmt(r.count)]) })
+const countTable = (rows: Count[], label: (k: string) => string, head = 'Group'): Table =>
+  ({ head: [head, 'Jobs'], rows: rows.map((r) => [label(r.key), fmt(r.count)]) })
 
 const segments = computed(() => {
   const s = stats.value
@@ -204,12 +204,12 @@ const kpis = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { label: 'Công việc', value: fmt(s.total_jobs), spark: s.by_month.map((m) => m.count), note: 'theo tháng' },
-    { label: 'Công ty', value: fmt(s.total_companies), note: `trung bình ${fmt(Math.round(s.total_jobs / (s.total_companies || 1)))} tin mỗi công ty` },
-    { label: 'Tin mới 30 ngày', value: fmt(s.new_last_30d), note: `${pct(s.new_last_30d / (s.total_jobs || 1))} tổng số tin` },
-    { label: 'Remote', value: pct(s.remote_share), meter: s.remote_share, note: 'làm từ xa hoàn toàn' },
-    { label: 'Có thông tin lương', value: fmt(s.with_salary), meter: s.with_salary / (s.total_jobs || 1), note: pct(s.with_salary / (s.total_jobs || 1)) },
-    { label: 'Lương trung vị', value: s.median_salary_usd ? `$${usdK(s.median_salary_usd)}` : '—', note: 'USD / năm, điểm giữa khoảng lương' },
+    { label: 'Jobs', value: fmt(s.total_jobs), spark: s.by_month.map((m) => m.count), note: 'by month' },
+    { label: 'Companies', value: fmt(s.total_companies), note: `avg ${fmt(Math.round(s.total_jobs / (s.total_companies || 1)))} jobs per company` },
+    { label: 'New in 30 days', value: fmt(s.new_last_30d), note: `${pct(s.new_last_30d / (s.total_jobs || 1))} of all jobs` },
+    { label: 'Remote', value: pct(s.remote_share), meter: s.remote_share, note: 'fully remote' },
+    { label: 'With salary info', value: fmt(s.with_salary), meter: s.with_salary / (s.total_jobs || 1), note: pct(s.with_salary / (s.total_jobs || 1)) },
+    { label: 'Median salary', value: s.median_salary_usd ? `$${usdK(s.median_salary_usd)}` : '—', note: 'USD / yr, midpoint of salary range' },
   ]
 })
 
@@ -228,35 +228,35 @@ const charts = computed<ChartDef[]>(() => {
   const cfFamilies = [...new Set(s.country_family.map((x) => x.col))]
   const fwFamilies = [...new Set(s.family_workplace.map((x) => x.row))]
   return [
-    { id: 'month', title: 'Số tin theo tháng đăng', sub: '18 tháng gần nhất', wide: true, height: 260,
-      option: area(s.by_month), table: countTable(s.by_month, unlabelled, 'Tháng') },
-    { id: 'workplace', title: 'Hình thức làm việc', sub: 'toàn bộ tin', height: 150, html: 'segments',
-      table: countTable(s.by_workplace, workplace, 'Hình thức') },
-    { id: 'employment', title: 'Loại hợp đồng', height: rowsHeight(s.by_employment.length),
-      option: hbar(s.by_employment, employment), table: countTable(s.by_employment, employment, 'Loại') },
-    { id: 'family-workplace', title: 'Hình thức làm việc theo ngành', sub: `${fwFamilies.length} ngành nhiều tin nhất, tỉ lệ trong ngành`, wide: true,
+    { id: 'month', title: 'Jobs by posting month', sub: 'last 18 months', wide: true, height: 260,
+      option: area(s.by_month), table: countTable(s.by_month, unlabelled, 'Month') },
+    { id: 'workplace', title: 'Workplace type', sub: 'all jobs', height: 150, html: 'segments',
+      table: countTable(s.by_workplace, workplace, 'Workplace') },
+    { id: 'employment', title: 'Employment type', height: rowsHeight(s.by_employment.length),
+      option: hbar(s.by_employment, employment), table: countTable(s.by_employment, employment, 'Type') },
+    { id: 'family-workplace', title: 'Workplace type by family', sub: `top ${fwFamilies.length} families by jobs, share within family`, wide: true,
       height: rowsHeight(fwFamilies.length) + 30, option: stacked100(s),
-      table: { head: ['Ngành', ...WP_ORDER.map(workplace)], rows: fwFamilies.map((f) => {
+      table: { head: ['Family', ...WP_ORDER.map(workplace)], rows: fwFamilies.map((f) => {
         const cells = WP_ORDER.map((w) => s.family_workplace.find((x) => x.row === f && x.col === w)?.count ?? 0)
         const t = cells.reduce((a, b) => a + b, 0) || 1
         return [f, ...cells.map((n) => `${fmt(n)} (${pct(n / t)})`)]
       }) } },
-    { id: 'family', title: 'Số tin theo ngành', height: rowsHeight(s.by_family.length),
-      option: hbar(s.by_family, unlabelled), table: countTable(s.by_family, unlabelled, 'Ngành') },
-    { id: 'country-family', title: 'Quốc gia × ngành', sub: `top ${countries.length} quốc gia, ${cfFamilies.length} ngành`, height: countries.length * 38 + 70,
+    { id: 'family', title: 'Jobs by family', height: rowsHeight(s.by_family.length),
+      option: hbar(s.by_family, unlabelled), table: countTable(s.by_family, unlabelled, 'Family') },
+    { id: 'country-family', title: 'Country × family', sub: `top ${countries.length} countries, ${cfFamilies.length} families`, height: countries.length * 38 + 70,
       option: heatmap(s),
-      table: { head: ['Quốc gia', ...cfFamilies], rows: countries.map((c) => [countryName(c),
+      table: { head: ['Country', ...cfFamilies], rows: countries.map((c) => [countryName(c),
         ...cfFamilies.map((f) => fmt(s.country_family.find((x) => x.row === c && x.col === f)?.count ?? 0))]) } },
-    { id: 'salary-family', title: 'Khoảng lương theo ngành', sub: 'USD / năm · chấm: trung vị, thanh: 25–75%', height: rowsHeight(s.salary_by_family.length),
+    { id: 'salary-family', title: 'Salary range by family', sub: 'USD / yr · dot: median, bar: 25–75%', height: rowsHeight(s.salary_by_family.length),
       option: salaryRanges(s),
-      table: { head: ['Ngành', '25%', 'Trung vị', '75%', 'Số tin'], rows: s.salary_by_family.map((r) =>
+      table: { head: ['Family', '25%', 'Median', '75%', 'Jobs'], rows: s.salary_by_family.map((r) =>
         [r.key, `$${usdK(r.p25)}`, `$${usdK(r.median)}`, `$${usdK(r.p75)}`, fmt(r.n)]) } },
-    { id: 'salary', title: 'Phân bố lương năm', sub: `USD · ${fmt(salaryCount)} tin`, height: rowsHeight(s.salary_by_family.length),
-      option: columns(s.salary_usd), table: countTable(s.salary_usd, unlabelled, 'Khoảng lương') },
-    { id: 'country', title: 'Top 15 quốc gia', height: rowsHeight(s.by_country.length),
-      option: hbar(s.by_country, countryName), table: countTable(s.by_country, countryName, 'Quốc gia') },
-    { id: 'company', title: 'Top 15 công ty', height: rowsHeight(s.top_companies.length),
-      option: hbar(s.top_companies, unlabelled), table: countTable(s.top_companies, unlabelled, 'Công ty') },
+    { id: 'salary', title: 'Annual salary distribution', sub: `USD · ${fmt(salaryCount)} jobs`, height: rowsHeight(s.salary_by_family.length),
+      option: columns(s.salary_usd), table: countTable(s.salary_usd, unlabelled, 'Salary range') },
+    { id: 'country', title: 'Top 15 countries', height: rowsHeight(s.by_country.length),
+      option: hbar(s.by_country, countryName), table: countTable(s.by_country, countryName, 'Country') },
+    { id: 'company', title: 'Top 15 companies', height: rowsHeight(s.top_companies.length),
+      option: hbar(s.top_companies, unlabelled), table: countTable(s.top_companies, unlabelled, 'Company') },
   ]
 })
 </script>
@@ -269,7 +269,7 @@ const charts = computed<ChartDef[]>(() => {
 
       <template v-else>
         <!-- All KPIs in one card -->
-        <section class="card kpis" aria-label="Chỉ số chính">
+        <section class="card kpis" aria-label="Key metrics">
           <div v-for="k in kpis" :key="k.label" class="kpi">
             <span class="kpi-label">{{ k.label }}</span>
             <b class="kpi-value">{{ k.value }}</b>
@@ -285,9 +285,9 @@ const charts = computed<ChartDef[]>(() => {
           <section v-for="c in charts" :key="c.id" class="card chart" :class="{ wide: c.wide }">
             <div class="chart-head">
               <h2>{{ c.title }} <small v-if="c.sub" class="muted">· {{ c.sub }}</small></h2>
-              <div class="segmented" role="tablist" :aria-label="`Cách hiển thị: ${c.title}`">
-                <button :class="{ active: !asTable[c.id] }" title="Biểu đồ" @click="asTable[c.id] = false"><IconChartBar :size="15" /></button>
-                <button :class="{ active: asTable[c.id] }" title="Bảng" @click="asTable[c.id] = true"><IconTable :size="15" /></button>
+              <div class="segmented" role="tablist" :aria-label="`View as: ${c.title}`">
+                <button :class="{ active: !asTable[c.id] }" title="Chart" @click="asTable[c.id] = false"><IconChartBar :size="15" /></button>
+                <button :class="{ active: asTable[c.id] }" title="Table" @click="asTable[c.id] = true"><IconTable :size="15" /></button>
               </div>
             </div>
 
@@ -304,7 +304,7 @@ const charts = computed<ChartDef[]>(() => {
             <div v-else-if="c.html === 'segments'" class="segments">
               <div class="seg-bar">
                 <div v-for="g in segments" :key="g.key" class="seg" :style="{ flexGrow: g.share, background: g.color, color: inkOn(g.color) }"
-                     :title="`${g.label}: ${fmt(g.count)} tin (${pct(g.share)})`">
+                     :title="`${g.label}: ${fmt(g.count)} jobs (${pct(g.share)})`">
                   <span v-if="g.share >= 0.07">{{ pct(g.share) }}</span>
                 </div>
               </div>
