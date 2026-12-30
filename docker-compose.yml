@@ -35,5 +35,20 @@ services:
       db:
         condition: service_healthy
 
+  # Weekly crawl of Greenhouse and Lever, every Monday 02:00 UTC (collectors/weekly.py).
+  # Start it with: docker compose --profile crawl up -d
+  crawler:
+    build: .
+    profiles: ["crawl"]
+    command: python -m collectors.weekly --schedule
+    environment:
+      DATABASE_URL: postgresql+psycopg://jobs:jobs@db:5432/jobs
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:

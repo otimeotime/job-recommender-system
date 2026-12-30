@@ -2,7 +2,7 @@
 "package.module:ClassName".
 """
 import importlib
-from functools import lru_cache
+from pathlib import Path
 
 from api import config
 from api.db import SessionLocal
@@ -26,10 +26,25 @@ def load_recommender(spec, session_factory=SessionLocal) -> Recommender:
     return cls(session_factory)
 
 
-@lru_cache(maxsize=1)
+INDEX_FILE = Path("data/model/tfidf/jobs_meta.parquet")  # changed by the weekly run (collectors/weekly.py)
+_loaded = {}  # the model and the index time it was loaded with
+
+
+def _index_time():
+    """Usage: Get when the TF-IDF index last changed. Input: none. Output: seconds, or None if there is none."""
+    try:
+        return INDEX_FILE.stat().st_mtime
+    except OSError:
+        return None
+
+
 def get_recommender() -> Recommender:
-    """Usage: Give the model to the web requests. It is loaded once, because loading can be slow.
+    """Usage: Give the model to the web requests. It is loaded once, because loading can be slow, and
+    again when the weekly run writes a new index.
     Input: none.
     Output: the model.
     """
-    return load_recommender(config.RECOMMENDER)
+    stamp = _index_time()
+    if "model" not in _loaded or _loaded["stamp"] != stamp:
+        _loaded.update(model=load_recommender(config.RECOMMENDER), stamp=stamp)
+    return _loaded["model"]
