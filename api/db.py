@@ -37,7 +37,7 @@ class Job(Base):
     description: Mapped[str] = mapped_column(Text, default="")  # full text of the posting
     family: Mapped[str] = mapped_column(String(64), default="", index=True)  # job family, "" if not labelled
     department_raw: Mapped[str] = mapped_column(String(256), default="")  # department as written by the company
-    location_raw: Mapped[str] = mapped_column(String(512), default="")  # location as written by the company
+    location_raw: Mapped[str] = mapped_column(Text, default="")  # location as written by the company; can list many places
     locations: Mapped[list] = mapped_column(JSON, default=list)  # all locations of the merged postings
     country: Mapped[str] = mapped_column(String(8), default="", index=True)  # two-letter country code, "" if unknown
     region: Mapped[str] = mapped_column(String(16), default="")  # state or province code
