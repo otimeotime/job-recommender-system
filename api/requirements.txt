@@ -6,6 +6,10 @@ python-dotenv==1.2.4
 SQLAlchemy==2.1.10
 psycopg[binary]==3.3.10
 pdfplumber==0.11.11
+# recommender/cv_parser.py reads PDFs, with OCR for scanned pages
+pypdfium2==5.15.2
+rapidocr==3.10.1
+onnxruntime==1.32.0
 requests==2.32.5
 # api/load_jobs.py reads the team's jobs.parquet
 pandas==3.1.1

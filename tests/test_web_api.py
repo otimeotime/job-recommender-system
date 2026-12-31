@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _TMP = tempfile.TemporaryDirectory()  # temporary folder of the test database
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{(Path(_TMP.name) / 'test.db').as_posix()}")
@@ -18,6 +19,7 @@ from api.cv import CVError, prepare_cv  # noqa: E402
 from api.main import app  # noqa: E402
 from api.recommender import Filters, load_recommender  # noqa: E402
 from api.skills import find_skills  # noqa: E402
+from tests.pdf_helpers import make_pdf  # noqa: E402
 
 # test CV with contact details
 CV = """Data Scientist
@@ -234,6 +236,35 @@ class Api(unittest.TestCase):
         self.assertEqual(self.client.post("/api/recommend", data={}).status_code, 422)
         r = self.client.post("/api/recommend", files={"file": ("cv.docx", b"PK\x03\x04", "application/octet-stream")})
         self.assertEqual(r.status_code, 422)
+
+    def test_pdf_cv(self):
+        """Usage: Check that a PDF with text is read by the team's CV parser, without OCR.
+        Input: none.
+        Output: none.
+        """
+        pdf = make_pdf([CV.replace("·", "|").splitlines()])
+        done = {p["id"]: p for e, p in self._stream(files={"file": ("cv.pdf", pdf, "application/pdf")})
+                if e == "step" and p["status"] == "done"}
+        self.assertEqual(dict(done["extract"]["facts"])["Method"], "Team CV parser")
+        self.assertIn("churn models", done["extract"]["text"]["body"])
+        self.assertIn("1 email", done["pii"]["detail"])
+
+    def test_scanned_pdf_cv_is_read_by_ocr(self):
+        """Usage: Check that a PDF page without text is read with OCR (the OCR model is replaced by
+        fixed words, so the test stays fast).
+        Input: none.
+        Output: none.
+        """
+        words = [{"text": w, "x0": 50 + 40 * j, "x1": 85 + 40 * j, "top": 50 + 14 * i, "bottom": 60 + 14 * i, "size": 10}
+                 for i, line in enumerate(CV.splitlines()) for j, w in enumerate(line.split())]
+        with mock.patch("recommender.cv_parser.ocr_words", return_value=words) as ocr:
+            events = self._stream(files={"file": ("scan.pdf", make_pdf([[]]), "application/pdf")})
+        ocr.assert_called_once()
+        done = {p["id"]: p for e, p in events if e == "step" and p["status"] == "done"}
+        self.assertEqual(dict(done["extract"]["facts"])["Pages read by OCR"], "1")
+        self.assertIn("Scientist", done["extract"]["text"]["body"])
+        self.assertTrue(any("OCR" in w for w in events[-1][1]["warnings"]))
+        self.assertEqual(len(events[-1][1]["items"]), 20)
 
 
 if __name__ == "__main__":

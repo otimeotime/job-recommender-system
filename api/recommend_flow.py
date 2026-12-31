@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from time import perf_counter
 
 from api import config
-from api.cv import EMAIL_RE, PHONE_RE, URL_RE, check_length, extract_text, scrub
+from api.cv import EMAIL_RE, PHONE_RE, URL_RE, ReadFile, check_length, extract_text, scrub
 from api.db import RecommendationLog
 from api.recommender import Filters, NullProgress, Recommender
 from api.routers.jobs import load_jobs
@@ -186,15 +186,14 @@ def run(recommender: Recommender, session_factory, *, text, filename, data, filt
             s["output"] = [("Passed to Extract text", f"a {kind} of {_size(len(data))}")]
 
     with progress.step("extract") as s:
-        if use_text:
-            raw, pages = text, None
-        else:
-            raw, pages = extract_text(filename, data)
+        read = ReadFile(text, warnings=[]) if use_text else extract_text(filename, data)
+        raw, pages, ocr = read.text, read.pages, read.ocr_pages
         heads = _headings(raw)
         filled = [line for line in raw.splitlines() if line.strip()]
-        s["detail"] = f"Read {len(raw):,} characters" + (f" from {pages} PDF pages" if pages else "")
-        s["facts"] = [("Method", "Extracted text from PDF" if pages else "Used the text as is"),
-                      *([("Pages", pages)] if pages else []),
+        s["detail"] = (f"Read {len(raw):,} characters" + (f" from {read.pages_read} PDF pages" if pages else "")
+                       + (f", {ocr} by OCR" if ocr else ""))
+        s["facts"] = [("Method", "Team CV parser" + (" + OCR" if ocr else "") if pages else "Used the text as is"),
+                      *([("Pages", pages)] if pages else []), *([("Pages read by OCR", ocr)] if ocr else []),
                       ("Characters", f"{len(raw):,}"), ("Lines", f"{len(raw.splitlines()):,}"),
                       ("Words", f"{len(raw.split()):,}")]
         s["input"] = ([("Pasted text", f"{len(text):,} characters")] if use_text
@@ -202,8 +201,15 @@ def run(recommender: Recommender, session_factory, *, text, filename, data, filt
         if use_text:
             how = ["The CV was pasted, so the text is used exactly as typed: nothing to convert."]
         elif pages:
-            how = [f"Opened the PDF with pdfplumber and read the text of each of its {pages} pages.",
-                   f"Joined the pages, one after another, into {len(raw):,} characters."]
+            how = [f"Opened the PDF ({pages} pages) with the team's CV parser (recommender/cv_parser.py)"
+                   + (f" and read the first {read.pages_read}." if read.pages_read < pages else "."),
+                   f"Read the words of each page with their positions: {read.pages_read - ocr} page(s) had text inside.",
+                   (f"{ocr} page(s) had no readable text (a scanned image), so they were turned into a picture and "
+                    "read with OCR (RapidOCR); lines it was not sure about were dropped.") if ocr
+                   else "No page needed OCR: every page had real text.",
+                   "Put the words back in reading order: split columns, joined the lines of each paragraph, joined "
+                   "words broken by a hyphen, and dropped page numbers and repeated headers or footers.",
+                   f"Result: {len(raw):,} characters."]
         else:
             how = ["Decoded the text file (tried UTF-8, then UTF-16, then Windows-1252)."]
         how.append(f"Counted {len(raw.split()):,} words on {len(filled):,} lines with text "
@@ -211,7 +217,8 @@ def run(recommender: Recommender, session_factory, *, text, filename, data, filt
         how.append(f"Found {len(heads)} section titles: {', '.join(heads)}." if heads
                    else "Found no section titles written in capitals.")
         s["how"] = how
-        s["output"] = [*([("PDF pages", pages)] if pages else []), ("Characters", f"{len(raw):,}"),
+        s["output"] = [*([("PDF pages", pages)] if pages else []), *([("Read by OCR", f"{ocr} page(s)")] if ocr else []),
+                       *(("Note", w) for w in read.warnings), ("Characters", f"{len(raw):,}"),
                        ("Lines with text", f"{len(filled):,}"), ("Words", f"{len(raw.split()):,}"),
                        ("Sections", ", ".join(heads) or "none found")]
         s["text"] = ("Text read from the CV", _preview(raw))
@@ -224,6 +231,7 @@ def run(recommender: Recommender, session_factory, *, text, filename, data, filt
             rest = rx.sub(token, rest)
         cleaned, counts = scrub(raw)
         cleaned, warnings = check_length(cleaned, from_pdf=pages is not None)
+        warnings = read.warnings + warnings
         names = [f"{n} {token.strip('[]').lower()}" for token, n in counts.items() if n]
         s["detail"] = "Hid " + ", ".join(names) if names else "No emails, phone numbers or links found"
         s["facts"] = [*((PII_NAMES.get(t, t), f"{n} → {t}" if n else "none") for t, n in counts.items()),
@@ -233,7 +241,7 @@ def run(recommender: Recommender, session_factory, *, text, filename, data, filt
                     f"({len(raw):,} → {len(tidy):,} characters).",
                     *(f"Searched for {PII_NAMES[t].lower()}s: found {counts[t]}, each replaced by {t}." for t, _ in PII_PATTERNS),
                     f"Checked the length: {len(cleaned):,} characters, at least 100 are needed"
-                    + (" (cut to the first 50,000)." if warnings and "longer" in warnings[0] else ".")]
+                    + (" (cut to the first 50,000)." if any("longer" in w for w in warnings) else ".")]
         s["output"] = [*((PII_NAMES.get(t, t), f"{n} replaced by {t}" if n else "none found") for t, n in counts.items()),
                        ("Sent to the model", f"{len(cleaned):,} characters"), *(("Note", w) for w in warnings)]
         s["tables"] = [("What was hidden (shown partly)", ["Type", "Found", "Replaced by"], found)]

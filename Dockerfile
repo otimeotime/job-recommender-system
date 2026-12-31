@@ -12,6 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY api/requirements.txt api/requirements.txt
 RUN pip install --no-cache-dir -r api/requirements.txt
+# the OCR models (about 30 MB) are downloaded once here, not on the first scanned CV
+RUN python -c "from rapidocr import RapidOCR; RapidOCR()"
 # api/ reuses the team's cleaning and family rules from pipeline/ and collectors/
 COPY pipeline/ pipeline/
 COPY collectors/ collectors/
