@@ -71,6 +71,24 @@ class TfidfOnTheWebsite(unittest.TestCase):
         self.assertLessEqual(max(map(companies.count, companies)), 2)
         self.assertEqual(len({(j.company_key, j.title) for j in jobs}), 10)
 
+    def test_step_popups(self):
+        """Usage: Check that each model step reports what it read, what it produced and its table.
+        Input: none. Output: none.
+        """
+        from api.recommend_flow import Progress
+        done = {}
+        progress = Progress(lambda _event, data: done.__setitem__(data["id"], data) if data["status"] == "done" else None)
+        result = self.model.recommend(CV, Filters(), 10, progress=progress)
+        self.assertEqual(set(done), {"words", "retrieve", "score", "diversify"})
+        self.assertTrue(all(s["input"] and s["output"] for s in done.values()))
+        self.assertTrue(all(len(s["how"]) >= 3 for s in done.values()))
+        self.assertEqual(done["words"]["tables"][0]["head"], ["Word", "Times in CV", "TF", "IDF", "Weight"])
+        why = done["score"]["tables"][1]  # the words behind the best score add up to it
+        self.assertAlmostEqual(sum(float(r[3]) for r in why["rows"]), float(done["score"]["tables"][0]["rows"][0][3]), delta=0.02)
+        final = done["diversify"]["tables"][0]["rows"]
+        self.assertEqual(len(final), len(result.items))
+        self.assertEqual([float(r[3]) for r in final], [round(i.score, 3) for i in result.items])
+
     def test_scores_match_the_model(self):
         """Usage: Check that a score is the cosine similarity of the TF-IDF model. Input: none. Output: none."""
         with self.sessions() as session:

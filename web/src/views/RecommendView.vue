@@ -92,7 +92,8 @@ async function submit() {
       store.flow.nodes = e.data.nodes
       store.flow.modelVersion = e.data.model_version
     } else if (e.event === 'step') {
-      store.flow.states[e.data.id] = { status: e.data.status, ms: e.data.ms, detail: e.data.detail, facts: e.data.facts }
+      const { id, ...state } = e.data
+      store.flow.states[id] = state
       await sleep(HOLD[e.data.status])
     } else if (e.event === 'result') {
       store.result = e.data

@@ -3,7 +3,7 @@
 // ("Connection map" in the Intake (Tiep nhan thong tin) project): node cards on a dotted canvas, joined by dashed
 // bezier wires; the wire carrying data right now glows and has particles running along it.
 // Lanes: web steps before the model, the model's own steps (swappable), web steps after.
-import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import {
   IconArrowRight, IconBinaryTree, IconCheck, IconDatabaseExport, IconFileImport, IconFileText, IconFilter,
   IconListNumbers, IconShieldLock, IconSparkles, IconTags, IconTarget, IconX, IconCpu,
@@ -160,13 +160,38 @@ const hovered = ref<string | null>(null)
 const tipUp = (id: string) => lanes.value.length > 1 && lanes.value[lanes.value.length - 1].nodes.some((n) => n.id === id)
 const tipRight = (id: string) => positions.value[id].x + cardW.value / 2 > stageW.value / 2
 const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
+
+// ── Popup: a click on a card shows what the step read, how it works and what it produced ──
+const opened = ref<string | null>(null)
+const openedNode = computed(() => props.nodes.find((n) => n.id === opened.value))
+const openedState = computed(() => (opened.value ? state(opened.value) : null))
+const openedIndex = computed(() => props.nodes.findIndex((n) => n.id === opened.value))
+function open(id: string) {
+  hovered.value = null
+  opened.value = id
+}
+const close = () => (opened.value = null)
+// arrows step through the cards while the popup is open
+function step(by: number) {
+  const next = props.nodes[openedIndex.value + by]
+  if (next) opened.value = next.id
+}
+function onKey(e: KeyboardEvent) {
+  if (!opened.value) return
+  if (e.key === 'Escape') close()
+  else if (e.key === 'ArrowRight') step(1)
+  else if (e.key === 'ArrowLeft') step(-1)
+}
+watch(opened, (id) => (id ? window.addEventListener('keydown', onKey) : window.removeEventListener('keydown', onKey)))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
   <!-- Compact: one line of chips, used once results are shown -->
   <ol v-if="compact" class="strip" aria-label="Processing steps">
     <template v-for="n in nodes" :key="n.id">
-      <li class="chip" :class="[state(n.id).status, n.group]" :title="state(n.id).detail || n.label">
+      <li class="chip" :class="[state(n.id).status, n.group]" :title="`${state(n.id).detail || n.label} · click for details`"
+          role="button" tabindex="0" @click="open(n.id)" @keydown.enter="open(n.id)">
         <span class="sd" />
         {{ n.label }}
         <span v-if="state(n.id).ms != null" class="mono ms">{{ fmtMs(state(n.id).ms) }}</span>
@@ -219,8 +244,13 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
         class="node-card"
         :class="[state(n.id).status, { focus: n.group === focusGroup, dim: hovered && hovered !== n.id }]"
         :style="{ left: `${positions[n.id].x}px`, top: `${positions[n.id].y}px`, width: `${cardW}px`, height: `${CARD_H}px` }"
+        role="button"
+        tabindex="0"
+        :aria-label="`${n.label}: ${STATUS_TEXT[state(n.id).status]}. Open details`"
         @mouseenter="hovered = n.id"
         @mouseleave="hovered = null"
+        @click="open(n.id)"
+        @keydown.enter="open(n.id)"
       >
         <div class="card-head">
           <span class="card-ico"><component :is="iconOf(n.id)" :size="17" :stroke-width="1.7" /></span>
@@ -253,6 +283,7 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
           </dl>
           <p v-else-if="state(n.id).detail" class="tip-detail">{{ state(n.id).detail }}</p>
           <p v-else-if="state(n.id).status === 'pending'" class="tip-empty">Not run yet. Results appear here when this step finishes.</p>
+          <p class="tip-more">Click for full details</p>
         </div>
       </div>
     </div>
@@ -266,6 +297,80 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
       <span v-if="total" class="mono">{{ fmtMs(total) }}</span>
     </div>
   </section>
+
+  <!-- Popup of one step: what it read, how it works, what it produced -->
+  <Teleport to="body">
+    <div v-if="openedNode && openedState" class="modal-back" @click.self="close">
+      <section class="modal" role="dialog" aria-modal="true" :aria-label="`Step details: ${openedNode.label}`">
+        <header class="m-head">
+          <span class="card-ico"><component :is="iconOf(openedNode.id)" :size="18" :stroke-width="1.7" /></span>
+          <div class="m-title">
+            <span class="m-kicker">Step {{ openedIndex + 1 }} of {{ nodes.length }}</span>
+            <b>{{ openedNode.label }}</b>
+          </div>
+          <span class="tip-status" :class="openedState.status">
+            {{ STATUS_TEXT[openedState.status] }}<template v-if="openedState.ms != null"> · {{ fmtMs(openedState.ms) }}</template>
+          </span>
+          <button class="m-x" aria-label="Close" @click="close"><IconX :size="18" /></button>
+        </header>
+
+        <div class="m-body">
+          <p v-if="openedState.status === 'pending'" class="tip-empty">
+            This step has not run yet. Upload a CV and run the pipeline; its input and result appear here.
+          </p>
+          <p v-else-if="openedState.status === 'running'" class="tip-empty">Running… the result appears when the step finishes.</p>
+
+          <div class="m-section">
+            <h3><span class="m-num">1</span>What it read</h3>
+            <dl v-if="openedState.input?.length" class="m-facts">
+              <template v-for="([k, v], i) in openedState.input" :key="i"><dt>{{ k }}</dt><dd>{{ v }}</dd></template>
+            </dl>
+            <p v-else class="muted">{{ openedIndex > 0 ? `The result of "${nodes[openedIndex - 1].label}".` : 'The CV sent from the form.' }}</p>
+          </div>
+
+          <div class="m-section">
+            <h3><span class="m-num">2</span>What it did</h3>
+            <ol v-if="openedState.how?.length" class="m-how">
+              <li v-for="(line, i) in openedState.how" :key="i">{{ line }}</li>
+            </ol>
+            <p v-else>{{ openedNode.hint || 'No description for this step.' }}</p>
+          </div>
+
+          <div class="m-section">
+            <h3><span class="m-num">3</span>Result</h3>
+            <p v-if="openedState.status === 'error'" class="m-error">{{ openedState.detail || 'The step failed.' }}</p>
+            <template v-else>
+              <p v-if="openedState.detail" class="m-detail">{{ openedState.detail }}</p>
+              <dl v-if="(openedState.output ?? openedState.facts)?.length" class="m-facts">
+                <template v-for="([k, v], i) in openedState.output ?? openedState.facts" :key="i"><dt>{{ k }}</dt><dd>{{ v }}</dd></template>
+              </dl>
+              <p v-else-if="!openedState.detail" class="muted">Nothing yet.</p>
+            </template>
+          </div>
+
+          <div v-if="openedState.text" class="m-section">
+            <h4>{{ openedState.text.label }}</h4>
+            <pre class="m-text">{{ openedState.text.body }}</pre>
+          </div>
+
+          <div v-for="t in openedState.tables ?? []" :key="t.label" class="m-section">
+            <h4>{{ t.label }}</h4>
+            <div class="m-table-wrap">
+              <table class="m-table">
+                <thead><tr><th v-for="h in t.head" :key="h">{{ h }}</th></tr></thead>
+                <tbody><tr v-for="(r, i) in t.rows" :key="i"><td v-for="(v, j) in r" :key="j">{{ v }}</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <footer class="m-foot">
+          <button class="btn ghost sm" :disabled="openedIndex <= 0" @click="step(-1)">← {{ nodes[openedIndex - 1]?.label ?? 'Previous' }}</button>
+          <button class="btn ghost sm" :disabled="openedIndex >= nodes.length - 1" @click="step(1)">{{ nodes[openedIndex + 1]?.label ?? 'Next' }} →</button>
+        </footer>
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -376,6 +481,56 @@ const lastId = computed(() => props.nodes[props.nodes.length - 1]?.id)
 .tip-facts dd { margin: 0; color: var(--app-text); word-break: break-word; }
 .tip-detail { color: var(--app-text); }
 .tip-empty { color: var(--app-text-muted); font-style: italic; }
+.tip-more { color: var(--app-text-muted); font-size: 11.5px; padding-top: 6px; border-top: 1px solid var(--ws-edge); }
+.node-card, .chip { cursor: pointer; }
+.node-card:focus-visible, .chip:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+/* Popup */
+.modal-back {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px;
+  background: rgba(0, 0, 0, 0.55); animation: fade 0.15s ease-out;
+}
+@keyframes fade { from { opacity: 0; } }
+.modal {
+  width: min(780px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  background: var(--app-surface); color: var(--app-text); border-radius: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); animation: rise 0.18s ease-out;
+}
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.m-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--app-border, rgba(128,128,128,.2)); }
+.m-head .card-ico { width: 34px; height: 34px; }
+.m-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.m-kicker { font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--app-text-muted); }
+.m-title b { font-size: 16px; color: var(--app-heading); }
+.m-x { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 4px; background: transparent; color: var(--app-text-muted); cursor: pointer; }
+.m-x:hover { background: color-mix(in srgb, var(--app-text) 10%, transparent); color: var(--app-heading); }
+.m-body { overflow: auto; padding: 6px 18px 16px; display: flex; flex-direction: column; }
+.m-section { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--app-text) 8%, transparent); font-size: 13.5px; line-height: 1.5; }
+.m-section:last-child { border-bottom: 0; }
+.m-section p { margin: 0; }
+.m-section h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: var(--app-heading); }
+.m-section h4 { margin: 0 0 8px; font-size: 12.5px; color: var(--app-text-muted); font-weight: 600; }
+.m-num {
+  width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 11px;
+  background: color-mix(in srgb, var(--app-primary) 18%, transparent); color: var(--app-heading);
+}
+.m-how { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.m-how li::marker { color: var(--app-text-muted); font-variant-numeric: tabular-nums; }
+.m-facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.m-facts dt { color: var(--app-text-muted); }
+.m-facts dd { margin: 0; word-break: break-word; }
+.m-detail { font-weight: 600; color: var(--app-heading); margin-bottom: 8px !important; }
+.m-error { color: var(--app-danger); }
+.m-text {
+  margin: 0; max-height: 240px; overflow: auto; padding: 10px 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;
+  background: color-mix(in srgb, var(--app-text) 6%, transparent); font-size: 12px; line-height: 1.5;
+}
+.m-table-wrap { overflow: auto; max-height: 300px; }
+.m-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.m-table th { text-align: left; font-weight: 600; color: var(--app-text-muted); padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--app-text) 14%, transparent); position: sticky; top: 0; background: var(--app-surface); }
+.m-table td { padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--app-text) 6%, transparent); }
+.m-table td { font-variant-numeric: tabular-nums; }
+.m-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 18px; border-top: 1px solid color-mix(in srgb, var(--app-text) 8%, transparent); }
 
 /* Summary chip */
 .ws-chip {

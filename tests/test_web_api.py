@@ -181,6 +181,12 @@ class Api(unittest.TestCase):
         self.assertEqual(family_facts["Family"], "Data & AI")
         self.assertIn("Data Scientist", family_facts["Based on"])
         self.assertIn("email", done["pii"]["detail"])
+        # the popup of a web step: what it read, what it produced, and the text itself
+        for sid in ("receive", "extract", "pii", "save"):
+            self.assertTrue(done[sid]["input"] and done[sid]["output"] and done[sid]["how"], sid)
+        self.assertEqual([r[2] for r in done["pii"]["tables"][0]["rows"]].count("[EMAIL]"), 1)
+        self.assertIn("[EMAIL]", done["pii"]["text"]["body"])
+        self.assertNotIn("[EMAIL]", done["extract"]["text"]["body"])
         self.assertTrue(all(s["ms"] >= 0 for s in done.values()))
         self.assertEqual(len(events[-1][1]["items"]), 5)
         meta_nodes = [n["id"] for n in self.client.get("/api/meta").json()["pipeline"]]

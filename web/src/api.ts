@@ -104,14 +104,16 @@ export interface NodeState {
   ms?: number
   detail?: string // short result, on the card
   facts?: [string, string][] // full result, on hover
+  input?: [string, string][] // what the step read, in its popup
+  output?: [string, string][] // what the step produced, in its popup
+  how?: string[] // what the step did, with the real numbers, in its popup
+  text?: { label: string; body: string } // a piece of text, in its popup
+  tables?: { label: string; head: string[]; rows: string[][] }[] // small tables, in its popup
 }
 
-export interface StepEvent {
+export interface StepEvent extends Omit<NodeState, 'status'> {
   id: string
   status: Exclude<StepStatus, 'pending'>
-  ms?: number
-  detail?: string
-  facts?: [string, string][]
 }
 
 export type StreamEvent =

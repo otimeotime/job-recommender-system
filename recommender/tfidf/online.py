@@ -7,7 +7,7 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 from scipy import sparse
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from api.cv import CVError
 from api.db import Job
@@ -99,9 +99,10 @@ class TfidfRecommender:
         return np.concatenate([(m @ vector.T).toarray().ravel() for m in (self.matrix, extra)])
 
     @staticmethod
-    def _pick(jobs, k):
+    def _pick(jobs, k, skipped=None):
         """Usage: Pick the best jobs with a limit per company, each company and title once.
-        Input: jobs (table with score), k (number of jobs).
+        Input: jobs (table with score), k (number of jobs), skipped (list that receives (row, reason)
+        for each job passed over, or None).
         Output: a smaller table, best first.
         """
         chosen, companies, shown = [], Counter(), set()
@@ -109,6 +110,9 @@ class TfidfRecommender:
         for job in ranked.itertuples():
             posting = (job.company_key, job.title.lower().strip())
             if companies[job.company_key] >= MAX_PER_COMPANY or posting in shown:
+                if skipped is not None:
+                    skipped.append((job.Index, "same title already shown" if posting in shown
+                                    else f"company already has {MAX_PER_COMPANY} jobs"))
                 continue
             companies[job.company_key] += 1
             shown.add(posting)
@@ -117,38 +121,131 @@ class TfidfRecommender:
                 break
         return ranked.loc[chosen]
 
+    def _row(self, row, extra):
+        """Usage: Get the TF-IDF values of one job.
+        Input: row (row number from _candidates), extra (matrix of the new jobs).
+        Output: dict of word number -> value.
+        """
+        m = self.matrix[row] if row < len(self.job_ids) else extra[row - len(self.job_ids)]
+        return dict(zip(m.indices, m.data))
+
     def recommend(self, cv_text, filters: Filters, k=20, progress=None):
         """Usage: Recommend jobs for a CV.
         Input: cv_text, filters, k (number of jobs), progress (reports the steps).
         Output: a RecommendResult; raises CVError if the CV is too short or not in English.
         """
         progress = progress or NullProgress()
+        names = self.vectorizer.get_feature_names_out()
+        n_index = len(self.job_ids)
         with progress.step("words") as s:
             vector, known, total = self._vector(cv_text)
-            terms = self.vectorizer.get_feature_names_out()[vector.indices[np.argsort(-vector.data)[:8]]]
+            words = self.words_of(model.model_text(cv_text))
+            counts = Counter(words)
+            vocab, idf = self.vectorizer.vocabulary_, self.vectorizer.idf_
+            unknown = sorted({w for w in words if w not in vocab})
+            order = np.argsort(-vector.data)
+            cv_weight = dict(zip(vector.indices, vector.data))
+            terms = names[vector.indices[order[:8]]]
+            top = names[vector.indices[order[0]]]
+            common = min((w for w in counts if w in vocab), key=lambda w: idf[vocab[w]])
             s["detail"] = f"{known:,}/{total:,} words found in the vocabulary"
             s["facts"] = [("Vocabulary", f"{self.matrix.shape[1]:,} words"), ("Top words", ", ".join(terms))]
+            s["input"] = [("CV text", f"{len(cv_text):,} characters, personal info hidden")]
+            s["how"] = [
+                f"Lowercased the CV, split it into words and dropped common English words (the, and, with …): {total:,} words left.",
+                f"Kept the {known:,} words that are in the model's vocabulary of {self.matrix.shape[1]:,} words "
+                f"(learned from {n_index:,} job postings); {total - known:,} are unknown and ignored.",
+                f"TF: counted each word and took 1 + log(count). \"{top}\" appears {counts[top]} {"time" if counts[top] == 1 else "times"} → TF = "
+                f"{1 + np.log(counts[top]):.2f}.",
+                f"IDF: words that are rare across job postings weigh more. \"{top}\" IDF = {idf[vocab[top]]:.2f}, "
+                f"while the common word \"{common}\" has IDF = {idf[vocab[common]]:.2f}.",
+                f"Weight = TF × IDF, then the whole list is scaled to length 1 so a long CV is not favoured: "
+                f"{vector.nnz:,} distinct words got a weight."]
+            s["output"] = [("Words with a weight", f"{vector.nnz:,}"),
+                           ("Highest weights", ", ".join(terms)),
+                           ("Ignored (not in vocabulary)", ", ".join(unknown[:15]) + (" …" if len(unknown) > 15 else "") or "none")]
+            s["tables"] = [("Weight of each word (top 15)", ["Word", "Times in CV", "TF", "IDF", "Weight"],
+                            [(names[vector.indices[i]], counts[names[vector.indices[i]]],
+                              f"{1 + np.log(counts[names[vector.indices[i]]]):.2f}",
+                              f"{idf[vector.indices[i]]:.2f}", f"{vector.data[i]:.3f}") for i in order[:15]])]
         with self.session_factory() as session:
             with progress.step("retrieve") as s:
+                n_open = session.scalar(select(func.count()).select_from(Job).where(Job.is_active.is_(True)))
                 jobs, extra = self._candidates(session, filters)
+                chosen = filters.as_dict()
+                text = ", ".join(f"{a}={b}" for a, b in chosen.items()) or "none"
                 s["detail"] = f"{len(jobs):,} jobs match the filters"
-                s["facts"] = [("Filters", ", ".join(f"{a}={b}" for a, b in filters.as_dict().items()) or "none"),
-                              ("New jobs outside the index", f"{extra.shape[0]:,}")]
+                s["facts"] = [("Filters", text), ("New jobs outside the index", f"{extra.shape[0]:,}")]
+                s["input"] = [("Filters", text), ("Open jobs in the database", f"{n_open:,}")]
+                s["how"] = [f"Started from the {n_open:,} open jobs in the database (is_active = true).",
+                            *([f"Kept only jobs with {a} {'≥' if a == 'min_salary' else '='} {b}." for a, b in chosen.items()]
+                              or ["No filter was chosen, so every open job stays."]),
+                            f"{len(jobs):,} jobs remain: {len(jobs) - extra.shape[0]:,} already have TF-IDF weights in the "
+                            f"saved index, {extra.shape[0]:,} new (for example just posted by an employer) got their "
+                            "TF-IDF weights now."]
+                s["output"] = [("Jobs to score", f"{len(jobs):,}"), ("From the index", f"{len(jobs) - extra.shape[0]:,}"),
+                               ("New, weighted now", f"{extra.shape[0]:,}")]
             with progress.step("score") as s:
                 scores = self._scores(vector, extra)
                 jobs = jobs.assign(score=scores[jobs.row])
-                near = np.argsort(-scores[:len(self.job_ids)])[:FAMILY_JOBS]
-                votes = Counter(f for f in self.families[near] if f).most_common(1)
-                family = votes[0][0] if votes else None
+                near = np.argsort(-scores[:n_index])[:FAMILY_JOBS]
+                all_votes = Counter(f for f in self.families[near] if f).most_common()
+                family = all_votes[0][0] if all_votes else None
+                positive = int((jobs.score > 0).sum())
+                top = jobs.nlargest(10, "score")
                 s["detail"] = f"Best {jobs.score.max():.2f}" if len(jobs) else "No jobs match the filters"
                 s["facts"] = [("Jobs scored", f"{len(jobs):,}"),
                               ("Predicted family", f"{family}, from the {FAMILY_JOBS} jobs closest to the CV" if family else "unknown")]
+                s["input"] = [("CV weights", f"{vector.nnz:,} words"), ("Jobs to compare", f"{len(jobs):,}")]
+                how = [f"Compared the CV with each of the {len(jobs):,} jobs by cosine similarity: for every word the "
+                       "CV and the job share, multiply their two weights, then add everything up (0 = no word in common, "
+                       "1 = the same text).",
+                       f"{positive:,} jobs share at least one word with the CV; the other {len(jobs) - positive:,} score 0."]
+                tables = [("10 highest scores, before diversifying", ["#", "Job", "Company", "Score"],
+                           [(i + 1, r.title, r.company_key, f"{r.score:.3f}") for i, r in enumerate(top.itertuples())])]
+                if len(top):
+                    best = top.iloc[0]
+                    job_weight = self._row(int(best.row), extra)
+                    shared = sorted(((cv_weight[w] * job_weight[w], w) for w in cv_weight if w in job_weight), reverse=True)
+                    how.append(f"Best: \"{best.title}\" ({best.company_key}) with {best.score:.3f}, from "
+                               f"{len(shared)} shared words. Median score {jobs.score.median():.3f}: values look small "
+                               "because a CV and a job posting use many different words; only the order matters.")
+                    tables.append((f"Why #1 scored {best.score:.3f}: the shared words that add the most",
+                                   ["Word", "Weight in CV", "Weight in job", "CV × job"],
+                                   [(names[w], f"{cv_weight[w]:.3f}", f"{job_weight[w]:.3f}", f"{c:.4f}") for c, w in shared[:10]]))
+                if all_votes:
+                    how.append(f"Family: among the {FAMILY_JOBS} jobs closest to the CV, {family} has the most "
+                               f"({all_votes[0][1]} of {sum(n for _, n in all_votes)}), so it is the predicted family.")
+                    tables.append((f"Family of the {FAMILY_JOBS} closest jobs", ["Family", "Jobs"], all_votes))
+                s["how"] = how
+                s["output"] = [("Jobs scored", f"{len(jobs):,}"), ("Sharing at least one word", f"{positive:,}"),
+                               *([("Best score", f"{jobs.score.max():.3f}"), ("Median score", f"{jobs.score.median():.3f}")]
+                                 if len(jobs) else []),
+                               ("Predicted family", family or "unknown")]
+                s["tables"] = tables
             with progress.step("diversify") as s:
-                best = self._pick(jobs, k)
+                skipped = []
+                best = self._pick(jobs, k, skipped)
                 skills = find_skills(cv_text)
                 items = explain_jobs(session, best.job_id.tolist(), best.score, skills, family)
+                by_company = sum(r.startswith("company") for _, r in skipped)
                 s["detail"] = f"Kept {len(items)} jobs from {best.company_key.nunique()} companies"
                 s["facts"] = [("Result", f"{len(items)} jobs (k={k})"), ("Companies", best.company_key.nunique())]
+                s["input"] = [("Jobs with a score above 0", f"{positive:,}, best first"), ("Jobs wanted", k)]
+                s["how"] = [f"Went down the list from the highest score and kept a job unless its company already had "
+                            f"{MAX_PER_COMPANY} jobs in the list or the same company and title were already shown.",
+                            f"Looked at {len(best) + len(skipped):,} jobs: kept {len(best)}, skipped {by_company} because of "
+                            f"the company limit and {len(skipped) - by_company} repeated titles.",
+                            f"Stopped at {len(best)} jobs (k = {k}).",
+                            f"Found {len(skills)} skills in the CV and, for each job, listed those its posting mentions, "
+                            "to explain the match on the result cards."]
+                s["output"] = [("Jobs kept", len(items)), ("Companies", best.company_key.nunique()),
+                               ("Skipped", len(skipped)), ("Skills found in the CV", ", ".join(sorted(skills)[:15]) or "none")]
+                s["tables"] = [("Final list", ["#", "Job", "Company", "Score"],
+                                [(i + 1, r.title, r.company_key, f"{r.score:.3f}") for i, r in enumerate(best.itertuples())]),
+                               ("Skipped jobs (first 10)", ["Job", "Company", "Score", "Why"],
+                                [(jobs.at[i, "title"], jobs.at[i, "company_key"], f"{jobs.at[i, 'score']:.3f}", why)
+                                 for i, why in skipped[:10]])]
         return RecommendResult(family, items, sorted(skills))
 
     def similar(self, job_id, k=6):
